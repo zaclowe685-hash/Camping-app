@@ -1,0 +1,1145 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>'Camping Map'</title>
+  <meta name="description" content="Track camping spots on a map — distance from home, drive time, dogs and ratings." />
+  <meta name="theme-color" content="#2e7d32" />
+
+  <!-- ===== iOS / Android "add to home screen" (PWA) meta ===== -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Camping Map" />
+
+  <!-- ===== Leaflet map library (free, from CDN — no API key needed) ===== -->
+  <link rel="stylesheet"
+        href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+        crossorigin="" />
+
+  <style>
+    :root{
+      --green:#2e7d32;        /* 'Been there' + brand colour */
+      --green-d:#1b5e20;
+      --amber:#e8740c;        /* 'Want to go' */
+      --home:#1565c0;         /* Home marker */
+      --bg:#eef2ee;
+      --card:#ffffff;
+      --text:#1b2620;
+      --muted:#69756d;
+      --line:#e1e8e2;
+      --star:#f5a623;
+      --danger:#c62828;
+      --shadow:0 6px 18px rgba(20,40,25,.16);
+    }
+    *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+    html,body{height:100%;margin:0}
+    body{
+      font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+      color:var(--text);background:var(--bg);
+      font-size:17px;line-height:1.4;
+      overscroll-behavior:none;
+    }
+    h1,h2,h3{margin:0;font-weight:700}
+    button{font-family:inherit;font-size:16px;cursor:pointer}
+
+    #app{display:flex;flex-direction:column;height:100vh;height:100dvh}
+    main{flex:1;position:relative;overflow:hidden}
+
+    .view{position:absolute;inset:0;display:none}
+    .view.active{display:block}
+    #view-search.active{display:block;overflow-y:auto;-webkit-overflow-scrolling:touch}
+
+    /* ===== Map ===== */
+    #map{position:absolute;inset:0;background:#aadaff}
+    .leaflet-container{font:inherit}
+    /* tiny, faint OpenStreetMap credit */
+    .leaflet-control-attribution{font-size:9px;background:rgba(255,255,255,.5);opacity:.65;padding:0 5px}
+    .leaflet-control-attribution a{color:#5a6660}
+
+    /* Floating 'Add spot' button */
+    .fab{
+      position:absolute;right:14px;bottom:16px;z-index:600;
+      background:var(--green);color:#fff;border:none;
+      padding:15px 20px;border-radius:30px;font-size:17px;font-weight:700;
+      box-shadow:var(--shadow);display:flex;align-items:center;gap:6px;
+    }
+    .fab:active{transform:scale(.97);background:var(--green-d)}
+
+    /* Small dismissible install hint */
+    #installHint{
+      position:absolute;left:10px;right:10px;bottom:16px;z-index:600;
+      background:#1b2620;color:#fff;border-radius:14px;padding:12px 14px;
+      box-shadow:var(--shadow);font-size:15px;display:none;align-items:center;gap:10px;
+    }
+    #installHint.show{display:flex}
+    #installHint button{background:none;border:1px solid #ffffff55;color:#fff;border-radius:8px;padding:6px 10px}
+
+    /* ===== Map markers (tent / home pins) ===== */
+    .camp-marker,.home-marker{background:transparent;border:0}
+    .pin{
+      width:34px;height:34px;border:3px solid #fff;border-radius:50% 50% 50% 0;
+      transform:rotate(-45deg);box-shadow:0 4px 8px rgba(0,0,0,.35);
+      display:flex;align-items:center;justify-content:center;
+      transition:transform .15s ease, box-shadow .15s ease;
+    }
+    .pin svg{transform:rotate(45deg);width:18px;height:18px;display:block}
+    .m-been  .pin{background:var(--green)}
+    .m-want  .pin{background:var(--amber)}
+    .home-marker .pin{width:40px;height:40px;background:var(--home);border-width:4px}
+    .home-marker .pin svg{width:22px;height:22px}
+    /* filter states */
+    .camp-marker.dim{opacity:.32;filter:grayscale(.85)}
+    .camp-marker.match .pin{transform:rotate(-45deg) scale(1.2);box-shadow:0 0 0 5px rgba(46,125,50,.35),0 6px 14px rgba(0,0,0,.4)}
+    .m-want.match .pin{box-shadow:0 0 0 5px rgba(232,116,12,.35),0 6px 14px rgba(0,0,0,.4)}
+
+    /* ===== Spot detail popup ===== */
+    .leaflet-popup-content-wrapper{border-radius:16px;box-shadow:var(--shadow)}
+    .leaflet-popup-content{margin:14px 16px;width:240px !important;font-size:16px}
+    .cp-name{font-size:20px;font-weight:800;margin-bottom:6px}
+    .cp-badges{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px}
+    .badge{font-size:13px;font-weight:700;padding:3px 9px;border-radius:20px;color:#fff}
+    .badge.been{background:var(--green)}
+    .badge.want{background:var(--amber)}
+    .cp-stars{color:var(--star);font-size:16px;letter-spacing:1px}
+    .cp-dist{font-size:22px;font-weight:800;color:var(--green-d);margin:2px 0 8px}
+    .cp-dist small{font-size:13px;color:var(--muted);font-weight:600}
+    .cp-row{font-size:15px;color:#3a463f;margin-bottom:4px}
+    .cp-notes{font-size:14px;color:#42504a;background:#f3f7f3;border-radius:10px;padding:8px 10px;margin:8px 0;white-space:pre-wrap}
+    .cp-actions{display:flex;gap:8px;margin-top:10px}
+    .cp-actions button{flex:1;border:none;border-radius:10px;padding:11px 0;font-weight:700}
+    .cp-edit{background:#e7f1e8;color:var(--green-d)}
+    .cp-del{background:#fbe9e9;color:var(--danger)}
+
+    /* ===== Bottom tab bar ===== */
+    .tabbar{
+      display:flex;background:var(--card);border-top:1px solid var(--line);
+      padding-bottom:env(safe-area-inset-bottom);
+    }
+    .tab{
+      flex:1;background:none;border:none;padding:10px 0 12px;
+      display:flex;flex-direction:column;align-items:center;gap:3px;
+      color:var(--muted);font-size:13px;font-weight:600;
+    }
+    .tab .ico{font-size:24px;line-height:1}
+    .tab.active{color:var(--green)}
+
+    /* ===== Search / filter tab ===== */
+    .search-head{padding:18px 18px 6px}
+    .search-head h2{font-size:24px}
+    .filters{padding:6px 16px 4px}
+    .f-group{margin:14px 0}
+    .f-label{font-size:15px;font-weight:700;color:#34403a;margin-bottom:8px}
+    .chips{display:flex;flex-wrap:wrap;gap:8px}
+    .chips button{
+      background:#fff;border:1.5px solid var(--line);color:#34403a;
+      padding:10px 14px;border-radius:22px;font-weight:600;
+    }
+    .chips button.active{background:var(--green);border-color:var(--green);color:#fff}
+    .stars-edit{display:flex;align-items:center;gap:4px;font-size:30px;color:#cfd8d1;user-select:none}
+    .stars-edit .s{cursor:pointer;line-height:1}
+    .stars-edit .s.on{color:var(--star)}
+    .stars-edit .clear{font-size:14px;color:var(--muted);margin-left:10px;padding:6px 10px;border:1px solid var(--line);border-radius:16px;background:#fff}
+
+    .btn{border:none;border-radius:12px;padding:14px 18px;font-weight:700;font-size:16px}
+    .btn.primary{background:var(--green);color:#fff}
+    .btn.primary:active{background:var(--green-d)}
+    .btn.ghost{background:#eef2ee;color:#34403a;border:1.5px solid var(--line)}
+    .btn.danger{background:#fbe9e9;color:var(--danger)}
+    .btn.small{padding:10px 14px;font-size:15px}
+
+    .results-head{padding:6px 18px 2px;font-size:15px;color:var(--muted);font-weight:600}
+    .results{padding:8px 16px 24px;display:flex;flex-direction:column;gap:10px}
+    .rcard{
+      background:var(--card);border:1px solid var(--line);border-radius:14px;
+      padding:14px;box-shadow:0 2px 6px rgba(20,40,25,.05);
+      display:flex;justify-content:space-between;align-items:flex-start;gap:12px;
+    }
+    .rcard:active{background:#f6faf6}
+    .rcard .rname{font-size:18px;font-weight:800;margin-bottom:4px}
+    .rcard .rmeta{font-size:14px;color:#46524b}
+    .rcard .rbadge{font-size:12px;font-weight:700;padding:2px 8px;border-radius:14px;color:#fff;margin-right:6px}
+    .rbadge.been{background:var(--green)}.rbadge.want{background:var(--amber)}
+    .rcard .rstars{color:var(--star);font-size:14px}
+    .rcard .rdist{text-align:right;flex-shrink:0}
+    .rcard .rdist b{font-size:20px;color:var(--green-d);display:block}
+    .rcard .rdist span{font-size:12px;color:var(--muted)}
+    .empty{padding:30px 18px;text-align:center;color:var(--muted)}
+
+    /* ===== Add / edit form (bottom sheet) ===== */
+    .overlay{position:fixed;inset:0;z-index:1000;background:rgba(15,25,18,.45);
+      display:flex;align-items:flex-end;justify-content:center}
+    .overlay.hidden{display:none}
+    .sheet{
+      background:var(--card);width:100%;max-width:560px;
+      border-radius:22px 22px 0 0;padding:6px 18px calc(20px + env(safe-area-inset-bottom));
+      max-height:92vh;overflow-y:auto;box-shadow:0 -8px 30px rgba(0,0,0,.25);
+      animation:rise .22s ease;
+    }
+    @keyframes rise{from{transform:translateY(30px);opacity:.6}to{transform:none;opacity:1}}
+    .sheet-grab{width:42px;height:5px;background:#d4ddd6;border-radius:3px;margin:8px auto 6px}
+    .sheet h2{font-size:22px;margin:4px 0 12px}
+    /* The grab handle + title bar are the drag-to-dismiss grip */
+    .sheet-grip{cursor:grab;touch-action:none}
+    .sheet-grip:active{cursor:grabbing}
+    .sheet.dragging{animation:none;transition:transform .12s ease}
+    .sheet.dragging{transition:none}
+    @media (hover:none){ .sheet-grip{cursor:default} }
+    .fld{display:block;margin:14px 0}
+    .fld>span{display:block;font-size:15px;font-weight:700;color:#34403a;margin-bottom:7px}
+    .fld input,.fld textarea{
+      width:100%;border:1.5px solid var(--line);border-radius:12px;
+      padding:13px 14px;font-size:16px;font-family:inherit;background:#fbfdfb;color:var(--text);
+    }
+    .fld textarea{resize:vertical}
+    .fld input:focus,.fld textarea:focus{outline:none;border-color:var(--green)}
+    .seg{display:flex;gap:8px}
+    .seg button{
+      flex:1;background:#fff;border:1.5px solid var(--line);color:#34403a;
+      padding:12px 6px;border-radius:12px;font-weight:600;
+    }
+    .seg button.active{background:var(--green);border-color:var(--green);color:#fff}
+    .pick{
+      width:100%;background:#e7f1e8;color:var(--green-d);border:1.5px dashed var(--green);
+      border-radius:12px;padding:14px;font-weight:700;margin-bottom:10px;
+    }
+    .coords{display:flex;gap:10px}
+    .coords label{flex:1;font-size:13px;color:var(--muted);font-weight:600}
+    .coords input{margin-top:4px}
+    .distline{margin-top:10px;font-size:18px;font-weight:800;color:var(--green-d);min-height:24px}
+    .form-actions{display:flex;gap:10px;margin-top:20px}
+    .form-actions .btn{flex:1}
+    .hidden{display:none !important}
+
+    /* Pick-location banner */
+    #pickBanner{
+      position:fixed;left:10px;right:10px;top:calc(10px + env(safe-area-inset-top));z-index:1100;
+      background:var(--green);color:#fff;border-radius:14px;padding:14px 16px;
+      box-shadow:var(--shadow);display:flex;align-items:center;justify-content:space-between;gap:12px;font-weight:600;
+    }
+    #pickBanner.hidden{display:none}
+    #pickBanner button{background:#ffffff22;border:1px solid #ffffff66;color:#fff;border-radius:10px;padding:8px 12px}
+
+    /* Toast */
+    #toast{
+      position:fixed;left:50%;bottom:90px;transform:translateX(-50%) translateY(20px);
+      background:#1b2620;color:#fff;padding:11px 18px;border-radius:24px;font-size:15px;
+      z-index:1200;opacity:0;transition:.25s;pointer-events:none;box-shadow:var(--shadow);
+    }
+    #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+    /* Crosshair cursor while picking a location */
+    .picking .leaflet-container{cursor:crosshair}
+
+    noscript{display:block;padding:40px;text-align:center}
+  </style>
+</head>
+<body>
+  <noscript>This app needs JavaScript turned on to show the map.</noscript>
+
+  <div id="app">
+    <main>
+      <!-- ===================== MAP TAB ===================== -->
+      <section id="view-map" class="view active">
+        <div id="map"></div>
+        <button id="addBtn" class="fab" aria-label="Add a camping spot">＋ Add spot</button>
+        <div id="installHint">
+          <span>Tip: tap your browser's Share button, then 'Add to Home Screen' to install this app.</span>
+          <button id="hintClose">Got it</button>
+        </div>
+      </section>
+
+      <!-- ===================== SEARCH TAB ===================== -->
+      <section id="view-search" class="view">
+        <div class="search-head"><h2>'Search &amp; filter'</h2></div>
+        <div class="filters">
+          <div class="f-group">
+            <div class="f-label">Max drive time from home</div>
+            <div class="chips" id="filDrive">
+              <button data-min="60">within 1 hr</button>
+              <button data-min="120">within 2 hrs</button>
+              <button data-min="180">within 3 hrs</button>
+              <button data-min="240">within 4 hrs</button>
+              <button data-min="Infinity" class="active">any</button>
+            </div>
+          </div>
+          <div class="f-group">
+            <div class="f-label">Dogs allowed</div>
+            <div class="chips" id="filDogs">
+              <button data-val="any" class="active">any</button>
+              <button data-val="yes">dogs OK</button>
+              <button data-val="no">dogs forbidden</button>
+            </div>
+          </div>
+          <div class="f-group">
+            <div class="f-label">Toilets</div>
+            <div class="chips" id="filToilets">
+              <button data-val="any" class="active">any</button>
+              <button data-val="no">bring toilets</button>
+            </div>
+          </div>
+          <div class="f-group">
+            <div class="f-label">Vehicle access</div>
+            <div class="chips" id="filFourwd">
+              <button data-val="any" class="active">any</button>
+              <button data-val="yes">4WD needed</button>
+            </div>
+          </div>
+          <div class="f-group">
+            <div class="f-label">Status</div>
+            <div class="chips" id="filStatus">
+              <button data-val="any" class="active">any</button>
+              <button data-val="Been there">been there</button>
+              <button data-val="Want to go">want to go</button>
+            </div>
+          </div>
+          <div class="f-group">
+            <div class="f-label">Minimum rating</div>
+            <div class="stars-edit" id="filRating"></div>
+          </div>
+          <button id="clearFilters" class="btn ghost small">Clear filters</button>
+        </div>
+        <div class="results-head" id="resultsCount"></div>
+        <div id="results" class="results"></div>
+      </section>
+    </main>
+
+    <!-- ===================== BOTTOM TABS ===================== -->
+    <nav class="tabbar">
+      <button class="tab active" data-tab="map"><span class="ico">🗺️</span>Map</button>
+      <button class="tab" data-tab="search"><span class="ico">🔍</span>Search</button>
+    </nav>
+  </div>
+
+  <!-- ===================== ADD / EDIT FORM ===================== -->
+  <div id="formOverlay" class="overlay hidden">
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="formTitle">
+      <div class="sheet-grip" id="sheetGrip">
+        <div class="sheet-grab"></div>
+        <h2 id="formTitle">'Add a spot'</h2>
+      </div>
+
+      <label class="fld"><span>Name of the spot</span>
+        <input id="fName" type="text" placeholder="e.g. 'Pretty Beach'" autocomplete="off" />
+      </label>
+
+      <div class="fld"><span>Status</span>
+        <div class="seg" id="fStatus">
+          <button type="button" data-val="Been there">Been there</button>
+          <button type="button" data-val="Want to go">Want to go</button>
+        </div>
+      </div>
+
+      <div class="fld"><span>Dogs allowed</span>
+        <div class="seg" id="fDogs">
+          <button type="button" data-val="yes">Yes</button>
+          <button type="button" data-val="no">No</button>
+          <button type="button" data-val="unsure">Unsure</button>
+        </div>
+      </div>
+
+      <div class="fld"><span>Toilets</span>
+        <div class="seg" id="fToilets">
+          <button type="button" data-val="yes">Yes</button>
+          <button type="button" data-val="no">No</button>
+          <button type="button" data-val="unsure">Unsure</button>
+        </div>
+      </div>
+
+      <div class="fld"><span>4WD needed to get there?</span>
+        <div class="seg" id="fFourwd">
+          <button type="button" data-val="yes">Yes</button>
+          <button type="button" data-val="no">No</button>
+          <button type="button" data-val="unsure">Unsure</button>
+        </div>
+      </div>
+
+      <div class="fld"><span>Rating (for places you've been)</span>
+        <div class="stars-edit" id="fRating"></div>
+      </div>
+
+      <div class="fld"><span>Drive time from home</span>
+        <div class="coords">
+          <label>Hours<input id="fDriveH" type="number" inputmode="numeric" min="0" placeholder="e.g. 1" /></label>
+          <label>Minutes<input id="fDriveM" type="number" inputmode="numeric" min="0" max="59" placeholder="e.g. 30" /></label>
+        </div>
+      </div>
+
+      <div class="fld"><span>Location</span>
+        <button type="button" id="pickBtn" class="pick">📍 Tap on the map to drop the pin</button>
+        <div class="coords">
+          <label>Latitude<input id="fLat" type="number" step="any" inputmode="decimal" placeholder="-33.77" /></label>
+          <label>Longitude<input id="fLng" type="number" step="any" inputmode="decimal" placeholder="151.25" /></label>
+        </div>
+        <div id="fDist" class="distline"></div>
+      </div>
+
+      <label class="fld"><span>Notes (facilities, cost, best season, bookings…)</span>
+        <textarea id="fNotes" rows="3" placeholder="Anything worth remembering"></textarea>
+      </label>
+
+      <div class="form-actions">
+        <button id="cancelBtn" class="btn ghost">Cancel</button>
+        <button id="delBtn" class="btn danger hidden">Delete</button>
+        <button id="saveBtn" class="btn primary">Save spot</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pick-location banner -->
+  <div id="pickBanner" class="hidden">
+    <span>Tap the map where the spot is 👇</span>
+    <button id="pickCancel">Cancel</button>
+  </div>
+
+  <div id="toast"></div>
+
+  <!-- ===== Leaflet library ===== -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+          crossorigin=""></script>
+
+  <script>
+  (function(){
+    'use strict';
+
+    /* =======================================================================
+       HOME LOCATION  —  CHANGE THESE TWO NUMBERS to your real home address.
+       Currently set to Allambie Heights, Sydney.
+       (Find coordinates by right-clicking your house in Google Maps.)
+       ======================================================================= */
+    const HOME = { lat: -33.770, lng: 151.252 };
+
+    /* =======================================================================
+       DAD'S CAMPING SPOTS — re-verified June 2026 (coordinates, dogs,
+       toilets, 4WD access, drive time from Allambie Heights, notes).
+       All set to 'Want to go' with no rating; flip any to 'Been there' in the app.
+       Where a detail couldn't be confirmed it's marked 'unsure' — worth a
+       final check before booking. Anything here can be edited/deleted in the app.
+       ======================================================================= */
+    const SEED_SPOTS = [
+      { name:"Bretti Reserve", drive:195, lat:-31.9355, lng:151.9466, dogs:"yes", toilets:"yes", fourwd:"unsure",
+        notes:"Free riverside council reserve on the Barnard River off Thunderbolts Way (north of Gloucester) with drop toilets. Main area 2WD; river crossings to some sites need 4WD after rain." },
+      { name:"Lani's Island (Wallis Lake)", drive:240, lat:-32.0600, lng:152.5300, dogs:"unsure", toilets:"yes", fourwd:"no",
+        notes:"Low-key MidCoast Council bush camping reserve on Wallis Lake near Coomba Park. Pet policy unclear — check with council before bringing dogs." },
+      { name:"Sunny Corner State Forest", drive:150, lat:-33.4570, lng:149.9060, dogs:"yes", toilets:"unsure", fourwd:"unsure",
+        notes:"Free dispersed State Forest bush camping between Lithgow and Bathurst. Dogs allowed on lead; 4WD recommended on forest roads in wet weather." },
+      { name:"The Pines (Watagans)", drive:90, lat:-33.0389, lng:151.3286, dogs:"no", toilets:"yes", fourwd:"no",
+        notes:"NPWS picnic/camping area in Watagan National Park with composting toilets. No dogs (national park); reached via unsealed George Downes Drive (2WD in the dry)." },
+      { name:"Bridle Track (Bathurst to Hill End)", drive:210, lat:-33.0500, lng:149.6000, dogs:"unsure", toilets:"no", fourwd:"yes",
+        notes:"Historic 4WD route Bathurst to Hill End along the Macquarie River with river crossings and steep sections. Bush camps have no facilities; 4WD required." },
+      { name:"Wingello State Forest", drive:130, lat:-34.7109, lng:150.0761, dogs:"yes", toilets:"yes", fourwd:"no",
+        notes:"Sparrow Hill campground in Wingello State Forest (Southern Highlands) has a long-drop toilet and allows dogs on lead. Main access 2WD via Sparrow Hill Road." },
+      { name:"Dobbie Rim", drive:165, lat:-32.1730, lng:151.6900, dogs:"yes", toilets:"no", fourwd:"unsure",
+        notes:"Free bush camp in Chichester State Forest south of Barrington Tops with no facilities. Dogs permitted (state forest); 4WD recommended in wet weather." },
+      { name:"Wee Jasper", drive:320, lat:-35.2050, lng:148.6620, dogs:"yes", toilets:"yes", fourwd:"no",
+        notes:"Multiple reserves (e.g. Billy Grace) on the Goodradigbee River near Burrinjuck Dam with pit toilets. Dogs generally allowed on lead; 2WD accessible." },
+      { name:"Glenworth Valley", drive:65, lat:-33.4244, lng:151.2030, dogs:"yes", toilets:"yes", fourwd:"no",
+        notes:"Private 3,000-acre adventure park at Peats Ridge with amenity blocks (toilets/showers); horse riding, kayaking, abseiling. Dogs typically permitted on lead; 2WD sealed access." },
+      { name:"Mulla Villa (Wollombi)", drive:95, lat:-32.9203, lng:151.1327, dogs:"yes", toilets:"yes", fourwd:"no",
+        notes:"Hipcamp/private farm-stay near Wollombi offering riverside bush camping with basic eco toilets. Dog-friendly on lead; 2WD access." },
+      { name:"Camp on Hunter (Elderslie)", drive:110, lat:-32.6500, lng:151.3500, dogs:"yes", toilets:"no", fourwd:"no",
+        notes:"Hipcamp riverfront camping on the Hunter River near Branxton/Elderslie. Pets typically allowed per host; bring your own toilet; 2WD access." },
+      { name:"Casuarina / Turpentine (Watagans)", drive:95, lat:-33.0947, lng:151.3631, dogs:"yes", toilets:"unsure", fourwd:"unsure",
+        notes:"Free dispersed camping areas in Olney State Forest (Watagans) managed by Forestry Corporation. Dogs allowed on lead; facilities and 4WD need vary by site." },
+      { name:"Mungo Brush (Myall Lakes)", drive:200, lat:-32.4950, lng:152.3090, dogs:"no", toilets:"yes", fourwd:"no",
+        notes:"NPWS campground in Myall Lakes National Park on the lake shore with non-flush toilets. No dogs (national park); 2WD via Mungo Brush Road in dry conditions." },
+      { name:"Waymakers Rest (Moonan Brook)", drive:190, lat:-32.2300, lng:151.2200, dogs:"yes", toilets:"unsure", fourwd:"no",
+        notes:"Private Hipcamp property in the Moonan Brook valley near Barrington Tops/Upper Hunter. Private land so dogs generally permitted on lead; facilities not clearly confirmed." },
+      { name:"Wangi Wangi (Lake Macquarie)", drive:95, lat:-33.1237, lng:151.6077, dogs:"yes", toilets:"yes", fourwd:"no",
+        notes:"Lake Macquarie City Council holiday park on Wangi Point with powered/unpowered sites, cabins, camp kitchen and amenities. Pet-friendly on sites in off-peak periods." },
+      { name:"Del Rio (Wisemans Ferry)", drive:85, lat:-33.3860, lng:150.8930, dogs:"yes", toilets:"yes", fourwd:"no",
+        notes:"Waterfront holiday park on the Hawkesbury River at Wisemans Ferry with grass camping, amenities blocks, pool and boat ramp. Dogs permitted on sites by prior arrangement." },
+      { name:"Wanderlust Retreat (Putty)", drive:150, lat:-32.9500, lng:150.7300, dogs:"yes", toilets:"yes", fourwd:"no",
+        notes:"Eco retreat in a rural valley between Yengo and Wollemi National Parks along Putty Road offering bush camping/glamping. Pet-friendly with basic eco amenities." },
+      { name:"Tiona (Wallis Lake)", drive:240, lat:-32.2061, lng:152.4994, dogs:"yes", toilets:"yes", fourwd:"no",
+        notes:"BIG4 holiday park at Tiona on The Lakes Way beside Wallis Lake near Pacific Palms. Camping, cabins, full amenities; pet-friendly sites by arrangement in off-peak." },
+      { name:"Turon Gates", drive:230, lat:-33.1000, lng:149.7800, dogs:"yes", toilets:"yes", fourwd:"unsure",
+        notes:"Private eco-retreat on the Turon River west of Sofala with riverside camping and cabins. Dogs permitted; pit/long-drop toilets; unsealed access best in dry (4WD recommended after rain)." },
+      { name:"Honeymoon Bay (Jervis Bay)", drive:210, lat:-35.0667, lng:150.8917, dogs:"no", toilets:"yes", fourwd:"no",
+        notes:"Basic seasonal campground on Defence land (Beecroft Weapons Range) on the northern shore of Jervis Bay. Access only when range is open; pit toilets; no pets." },
+      { name:"Dunns Swamp (Ganguddy)", drive:240, lat:-32.7928, lng:149.9606, dogs:"no", toilets:"yes", fourwd:"no",
+        notes:"NPWS campground on the Cudgegong River in Wollemi National Park near Rylstone. Non-flush toilets, picnic tables, fire rings; bookings required. No dogs (national park)." },
+      { name:"BIG4 Nelligen", drive:250, lat:-35.6415, lng:150.1467, dogs:"yes", toilets:"yes", fourwd:"no",
+        notes:"BIG4 holiday park at Nelligen on the Clyde River (~10 km north of Batemans Bay). Camping, cabins, full amenities; pet-friendly sites by prior arrangement." },
+      { name:"Fraser Island / Bribie Island (QLD)", drive:780, lat:-25.5000, lng:153.0000, dogs:"no", toilets:"unsure", fourwd:"yes",
+        notes:"Queensland beach camping on K'gari (Fraser Island) — 4WD essential, no sealed roads, dogs prohibited — and Bribie Island Recreation Area (4WD Ocean Beach). Some designated campgrounds have toilets, remote beach sites do not." },
+      { name:"Mann River", drive:420, lat:-29.7000, lng:152.3000, dogs:"no", toilets:"yes", fourwd:"unsure",
+        notes:"Free NPWS riverside campground in Mann River Nature Reserve off the Gwydir Highway between Glen Innes and Grafton. Non-flush toilets; no bookings; dogs prohibited; unsealed access (4WD advised after rain)." },
+      { name:"Swans Crossing", drive:200, lat:-32.2853, lng:151.5707, dogs:"yes", toilets:"yes", fourwd:"unsure",
+        notes:"Free Forestry Corporation campground in Chichester State Forest near Dungog beside the Telegherry/Williams River. Drop toilets, picnic tables; dogs on lead; unsealed access (4WD advised in wet)." },
+      { name:"Macquarie Woods (Oberon)", drive:180, lat:-33.7260, lng:149.7860, dogs:"yes", toilets:"unsure", fourwd:"no",
+        notes:"Forestry arboretum/reserve on Duckmaloi Road ~9 km west of Oberon with open forest walking tracks and informal bush camping. State forest so dogs on lead; minimal facilities (carry own water)." },
+      { name:"Mill Creek (Dharug NP)", drive:80, lat:-33.3767, lng:150.9700, dogs:"no", toilets:"yes", fourwd:"no",
+        notes:"Bush campground in Dharug National Park near Wisemans Ferry with pit toilets, picnic tables and barbecues. No dogs (national park); reached via unsealed Mill Creek Road (2WD OK in dry)." },
+      { name:"Hawkesbury River Rural Campground", drive:85, lat:-33.4150, lng:150.8750, dogs:"yes", toilets:"yes", fourwd:"no",
+        notes:"Council-managed riverfront free camp at Lower Portland on the Hawkesbury River with toilets, picnic tables and boat ramp. Pets on leash permitted; 72-hr max stay." },
+      { name:"Coorongooba (Capertee)", drive:190, lat:-33.1456, lng:150.2714, dogs:"no", toilets:"yes", fourwd:"yes",
+        notes:"Bush campground on the Capertee River at Glen Davis in Wollemi NP with pit toilets and fire rings. No dogs (national park); access via rough unsealed roads and creek crossings, 4WD recommended." },
+      { name:"Point Plomer", drive:230, lat:-31.2833, lng:152.9167, dogs:"no", toilets:"yes", fourwd:"no",
+        notes:"Beachside campground in Limeburners Creek NP north of Port Macquarie with non-flush toilets, picnic tables and wood BBQs. No dogs (national park); unsealed Point Plomer Road (2WD OK in dry)." },
+      { name:"Diamond Head (Crowdy Bay)", drive:215, lat:-31.6603, lng:152.8095, dogs:"no", toilets:"yes", fourwd:"no",
+        notes:"Coastal campground near Laurieton in Crowdy Bay NP with pit toilets, picnic tables and BBQs. No dogs (national park); 2WD accessible via Diamond Head Road." },
+      { name:"Nelson Bay (Port Stephens)", drive:165, lat:-32.7000, lng:152.1650, dogs:"yes", toilets:"yes", fourwd:"no",
+        notes:"Beachside holiday park at Nelson Bay, Port Stephens, with full amenities and powered sites. Select pet-friendly cabins/sites available (dogs on leash, conditions apply)." },
+      { name:"Settlers Arms (St Albans)", drive:85, lat:-33.2870, lng:150.9460, dogs:"yes", toilets:"yes", fourwd:"no",
+        notes:"Historic 1830s sandstone pub with country rooms in St Albans, Macdonald Valley. Pub accommodation (not a bush camp); dogs generally welcome at the inn." },
+      { name:"Crescent Head", drive:240, lat:-31.1390, lng:152.9690, dogs:"yes", toilets:"yes", fourwd:"no",
+        notes:"Coastal holiday park beside Killick Creek at Crescent Head with full amenities and powered/unpowered sites. Famous point break; pet-friendly sites offered (on leash, conditions apply)." },
+      { name:"Turon River campsite", drive:190, lat:-33.0500, lng:149.8500, dogs:"no", toilets:"yes", fourwd:"yes",
+        notes:"Gold-country bush camping along the Turon River near Sofala (The Diggings) within Turon NP. Unbridged river crossings on unsealed tracks make 4WD advisable; basic pit toilets at some sites. No dogs (national park)." },
+      { name:"Gillards (Crowdy Bay)", drive:210, lat:-31.6500, lng:152.7300, dogs:"no", toilets:"yes", fourwd:"no",
+        notes:"Bush campground in southern Crowdy Bay NP near Kew among banksia forest with non-flush toilets, picnic tables and wood BBQs. No dogs (national park); 2WD via unsealed gravel roads in dry weather." },
+      { name:"Termeil Point (Meroo NP)", drive:205, lat:-35.5500, lng:150.3900, dogs:"no", toilets:"yes", fourwd:"no",
+        notes:"Beachside campground in Meroo NP south of Bawley Point/Ulladulla with pit toilets, picnic tables and BBQs. No dogs (national park); access via unsealed Termeil Point Road (2WD OK in dry)." },
+      { name:"Pine Gums (Goulburn)", drive:185, lat:-34.8300, lng:149.8000, dogs:"yes", toilets:"unsure", fourwd:"yes",
+        notes:"Private bush camping on a working grazing property near Windellama (Hipcamp), Southern Tablelands. 4x4 recommended especially in wet weather; limited facilities; dogs generally permitted." },
+      { name:"Bahwidgee (Tumut River)", drive:300, lat:-35.5800, lng:148.2500, dogs:"yes", toilets:"yes", fourwd:"no",
+        notes:"Free riverfront reserve camping on the Tumut River (Snowy Mountains Highway between Tumut and Talbingo) with pit toilets, picnic tables and fire rings. Pet-friendly; 2WD OK in dry weather." },
+      { name:"Bungonia", drive:170, lat:-34.7756, lng:150.0244, dogs:"no", toilets:"yes", fourwd:"no",
+        notes:"Bungonia Creek campground in Bungonia National Park near Marulan — deep slot canyon and caves. Non-flush toilets, picnic tables, wood fireplaces. No dogs (national park); unsealed Lookdown Road but 2WD OK in the dry." },
+      { name:"Wollondilly River Station", drive:175, lat:-34.0500, lng:149.7800, dogs:"yes", toilets:"yes", fourwd:"no",
+        notes:"Working cattle property on the Wollondilly River near Pejar/Goulburn (Hipcamp) with riverside bush camping and drop toilets. Dogs allowed on lead around livestock; mostly dirt access but 2WD reachable." },
+      { name:"Camp Treachery (Seal Rocks)", drive:210, lat:-32.4473, lng:152.5322, dogs:"no", toilets:"no", fourwd:"yes",
+        notes:"Bush camp at Number One/Treachery Beach near Seal Rocks within Myall Lakes NP. No facilities (bring your own toilet); 4WD recommended for the rough/sandy final access; dogs prohibited. (A separate private 'Treachery Camp' nearby is dog-friendly with facilities — verify which you mean.)" },
+      { name:"Bermagui", drive:360, lat:-36.4234, lng:150.0718, dogs:"yes", toilets:"yes", fourwd:"no",
+        notes:"Bermagui North Oval is a low-cost council camping area on the Bermagui River, Bega Valley. Toilets, water and nearby dump point; dogs allowed on lead; 2WD sealed access." },
+      { name:"Manning River (Barrington Tops SF)", drive:270, lat:-32.1000, lng:151.5000, dogs:"yes", toilets:"no", fourwd:"unsure",
+        notes:"Dispersed riverside bush camping along the upper Manning River in Barrington Tops State Forest (eastern side via Forest Way). No formal facilities; dogs allowed on lead (state forest); 4WD recommended in wet weather." },
+      { name:"Camp Cobark (Barrington)", drive:250, lat:-31.9000, lng:151.6500, dogs:"unsure", toilets:"no", fourwd:"no",
+        notes:"Free bush camp on the Cobark River ~35 km west of Gloucester, gateway to Barrington Tops. No facilities (self-sufficient); river access; 2WD OK in dry. Dog rules depend on tenure (mix of NP/state forest/private) — check before bringing pets." },
+      { name:"Ganyamalbaa (Worimi / Stockton)", drive:170, lat:-32.7800, lng:152.0600, dogs:"no", toilets:"unsure", fourwd:"yes",
+        notes:"Bush campground in the Worimi Conservation Lands (Stockton sand dunes) near Anna Bay, Port Stephens. 4WD and beach vehicle permit required; dogs prohibited; minimal facilities (possible pit toilet)." },
+      { name:"Potato Point", drive:330, lat:-36.1880, lng:150.1080, dogs:"no", toilets:"yes", fourwd:"no",
+        notes:"Potato Point campground in Eurobodalla National Park ~20 min south of Bodalla. Pit/composting toilets, picnic tables and BBQs behind the foredune with beach access. No dogs (national park); 2WD accessible." },
+      { name:"Lake Lyell (Lithgow)", drive:140, lat:-33.4970, lng:150.0150, dogs:"yes", toilets:"yes", fourwd:"no",
+        notes:"Lake Lyell Recreation Area near Lithgow; powered and unpowered camping on the western shore with flush toilets, hot showers and boat ramp. Dogs allowed on lead; 2WD sealed access." },
+      { name:"Micalong Creek (Wee Jasper)", drive:380, lat:-35.2960, lng:148.6780, dogs:"yes", toilets:"no", fourwd:"yes",
+        notes:"Micalong Swamp is a free bush camp in Brindabella State Forest near Wee Jasper. No facilities (self-sufficient); dogs allowed on lead (state forest); 4WD strongly recommended for the unsealed/rutted forest access roads." },
+      { name:"Coolendel", drive:170, lat:-34.8300, lng:150.4800, dogs:"unsure", toilets:"yes", fourwd:"no",
+        notes:"Bush campground on the Shoalhaven River ~20 km west of Nowra via Yalwal Road. Basic non-flush toilets, river access, unpowered. Dog rules unclear (adjoins NP/SCA boundaries) — check with Shoalhaven Council/NPWS." },
+      { name:"Bendeela (Kangaroo Valley)", drive:140, lat:-34.7275, lng:150.4822, dogs:"unsure", toilets:"yes", fourwd:"no",
+        notes:"Bendeela Recreation Area on the Kangaroo River (WaterNSW-managed catchment) near Kangaroo Valley. Free riverside camping famous for wombats; toilets and picnic tables, no power. Dog status conflicting across sources — verify with WaterNSW." },
+      { name:"Bents Basin", drive:85, lat:-33.8847, lng:150.6286, dogs:"no", toilets:"yes", fourwd:"no",
+        notes:"Bents Basin State Conservation Area near Wallacia on the Nepean River — deep swimming waterhole with grassy car-camping, pit toilets. No dogs (NPWS-managed SCA); reached by sealed road." },
+      { name:"Patonga", drive:60, lat:-33.5517, lng:151.2690, dogs:"yes", toilets:"yes", fourwd:"no",
+        notes:"Council-run Patonga camping ground at the mouth of Broken Bay (Hawkesbury River meets sea) with toilet/shower amenities block, powered and unpowered sites. Dogs permitted on lead; sealed access via Woy Woy." },
+      { name:"Riverside Rest (near Yamba)", drive:410, lat:-29.4300, lng:153.3600, dogs:"yes", toilets:"yes", fourwd:"no",
+        notes:"Private riverside Hipcamp property near Yamba on the far north coast offering secluded grassy riverbank sites with a composting toilet. Pet-friendly; suits self-sufficient campers." },
+      { name:"Bonnie Vale (Royal NP)", drive:75, lat:-34.0730, lng:151.1615, dogs:"no", toilets:"yes", fourwd:"no",
+        notes:"Bonnie Vale campground in Royal National Park near Bundeena (Jibbon Beach). Non-flush toilets, cold showers, picnic tables; 2WD car-based camping. No dogs (national park); book ahead." },
+      { name:"Blueys Beach (Pacific Palms)", drive:215, lat:-32.4378, lng:152.5243, dogs:"yes", toilets:"yes", fourwd:"no",
+        notes:"Blueys Beach Holiday Park (Reflections) at Pacific Palms — beachfront holiday park with full amenities block (toilets/showers/laundry). Dogs generally allowed on sites off-peak; sealed 2WD access." },
+      { name:"Cudgegong Waters Park", drive:210, lat:-32.5600, lng:149.9800, dogs:"yes", toilets:"yes", fourwd:"unsure",
+        notes:"Bush camping reserve on Windamere Dam ~30 km SE of Mudgee. Pet-friendly; pit toilets, boat ramp. Unsealed access is 2WD in the dry but can become rough/boggy after rain (4WD advisable then)." },
+      { name:"Belmont Wetlands", drive:115, lat:-33.0250, lng:151.6800, dogs:"unsure", toilets:"yes", fourwd:"yes",
+        notes:"Belmont Wetlands State Park on Lake Macquarie — primitive beachfront camping on Nine Mile Beach requiring 4WD beach access. Long-drop toilets, no showers; dogs restricted in the conservation zone but permitted on the beach/camp on lead (confirm with Trust)." },
+      { name:"Glen Davis", drive:165, lat:-33.1372, lng:149.9669, dogs:"yes", toilets:"yes", fourwd:"no",
+        notes:"Free informal campground among the ruins of the historic Glen Davis shale oil works in the Capertee Valley (premier birdwatching area). Not a national park so dogs allowed; pit toilets; 2WD via Glen Davis Road (can deteriorate after rain)." },
+      { name:"Lake Glenbawn (Scone)", drive:225, lat:-32.0900, lng:150.9300, dogs:"yes", toilets:"yes", fourwd:"no",
+        notes:"Lake Glenbawn State Park near Scone (Upper Hunter) — main campgrounds like Townsley Park have flush toilets/showers and sealed 2WD access. Dogs on lead permitted; separate 4WD-only bush tracks exist but aren't required to reach the main campground." },
+      { name:"The Ruins (Myall Lakes)", drive:145, lat:-32.6520, lng:152.1930, dogs:"no", toilets:"yes", fourwd:"no",
+        notes:"The Ruins campground in Myall Lakes National Park south of Hawks Nest near Bennett Beach. Toilets, cold showers, picnic tables, gas BBQs; 2WD via Mungo Brush Road (some unsealed sections). No dogs (national park)." },
+      { name:"BarraCrab (Karuah)", drive:140, lat:-32.6564, lng:151.9637, dogs:"yes", toilets:"yes", fourwd:"no",
+        notes:"BarraCrab Tourist Park (caravan park) on the Karuah River at Karuah — amenities block with toilets/showers, camp kitchen, boat ramp. Dogs generally allowed on sites; sealed 2WD access off the Pacific Highway." },
+      { name:"Blackheath Glen (Megalong Valley)", drive:100, lat:-33.6403, lng:150.2878, dogs:"yes", toilets:"yes", fourwd:"no",
+        notes:"Blackheath Glen Tourist Park on the Great Western Highway in Blackheath overlooking the Megalong Valley — private holiday park (not NP) with amenities block. Dogs allowed on selected sites by prior arrangement; sealed 2WD access." },
+      { name:"Depot Beach (Murramarang)", drive:210, lat:-35.7555, lng:150.3229, dogs:"no", toilets:"yes", fourwd:"no",
+        notes:"Depot Beach campground in Murramarang National Park ~20 km N of Batemans Bay. Toilets, cold showers, picnic tables/wood BBQs; abundant kangaroos. No dogs (national park); sealed 2WD access via Depot Beach Road." },
+      { name:"Knorrit Flat Riverside Camp", drive:290, lat:-31.9036, lng:151.9886, dogs:"no", toilets:"yes", fourwd:"unsure",
+        notes:"Basic bush campground in Nowendoc National Park on the Nowendoc River (upper Manning Valley, west of Taree) with pit toilets, picnic tables and fireplaces. No dogs (national park); access via gravel roads with a possible creek ford — check conditions." },
+      { name:"Anchorage Park (Urunga)", drive:330, lat:-30.5136, lng:153.0169, dogs:"yes", toilets:"yes", fourwd:"no",
+        notes:"Pet-friendly beachfront holiday/caravan park at Urunga (near Coffs Harbour) where the Bellinger and Kalang rivers meet the ocean. Full amenities blocks, camp kitchen, laundry and powered/unpowered sites." },
+      { name:"Freemans (Watagans)", drive:110, lat:-32.9760, lng:151.3580, dogs:"no", toilets:"yes", fourwd:"no",
+        notes:"NPWS-managed forest campground in Watagans National Park on the Watagan Range among tall eucalypts. Non-flush toilets, picnic tables, fire rings; reached via unsealed forest roads (2WD in dry weather). No dogs (national park)." },
+      { name:"Hat Head", drive:300, lat:-31.0497, lng:153.0431, dogs:"no", toilets:"yes", fourwd:"no",
+        notes:"Main campground in Hat Head National Park (between Kempsey and South West Rocks) near the village. Non-flush toilets, picnic tables, barbecues; sealed 2WD access to campground (4WD only for designated beach driving). No dogs (national park)." },
+      { name:"Jones Bridge Reserve (Tumut)", drive:310, lat:-35.1426, lng:148.7079, dogs:"yes", toilets:"yes", fourwd:"no",
+        notes:"Riverside bush camping reserve near Wee Jasper (Goodradigbee area, Snowy Valleys) with drop toilet, picnic tables and fire pits. Unsealed access, 2WD fine in dry; trout fishing. (Well-documented reserve sits at Wee Jasper rather than directly at Tumut.)" },
+      { name:"The Last Post (Colo)", drive:90, lat:-33.4500, lng:150.6500, dogs:"yes", toilets:"unsure", fourwd:"unsure",
+        notes:"Private Hipcamp farm/bush camping in the Colo Valley (near Colo Heights) offering secluded off-grid sites on rural land. Specific amenities and access confirmed with the host at booking." },
+      { name:"Shady Acres (Colo River)", drive:85, lat:-33.1300, lng:150.6500, dogs:"yes", toilets:"yes", fourwd:"no",
+        notes:"Riverside campground on the Colo River off Putty Road (Upper Colo, near Wollemi NP). Grassy shaded sites, basic pit/long-drop toilets, picnic tables, fire pits; 2WD/caravan accessible in dry weather, rough after rain." },
+      { name:"Mystical Mountain (Mangrove Mountain)", drive:65, lat:-33.2700, lng:151.1800, dogs:"yes", toilets:"unsure", fourwd:"yes",
+        notes:"Private Hipcamp bush camping property at Mangrove Mountain on the Central Coast hinterland with elevated hilltop sites and valley views. Access via rough unsealed track requiring a 4WD/high-clearance vehicle, especially after rain; dogs welcome." },
+      { name:"Canoelands Valley", drive:70, lat:-33.5500, lng:150.9300, dogs:"unsure", toilets:"unsure", fourwd:"no",
+        notes:"Rural/orchard camping area in the Canoelands valley of the Hawkesbury hills (NW of Sydney, The Hills Shire), likely a private farm/Hipcamp-style site. Facilities and pet policy not verified for a single named campground — check before booking." },
+      { name:"Nevertime (Yarramalong)", drive:80, lat:-33.2700, lng:151.3000, dogs:"yes", toilets:"unsure", fourwd:"yes",
+        notes:"Private Hipcamp bushland site in the Yarramalong Valley (Central Coast hinterland). Access via a steep, rutted unsealed firetrail requiring a 4WD/AWD with good clearance, especially in wet weather; basic off-grid facilities; dogs welcome." },
+      { name:"Mellows Ridge (Calderwood)", drive:110, lat:-34.5656, lng:150.6392, dogs:"yes", toilets:"yes", fourwd:"unsure",
+        notes:"Private Hipcamp riverside camping property on farmland adjoining the Macquarie Rivulet near Calderwood/Shellharbour, close to Macquarie Pass NP. Composting/bush toilet; dogs on lead; rural unsealed access (4WD/AWD recommended after rain)." }
+    ];
+
+    const KEY = 'campingMap.spots.v3';
+
+    /* ---------- storage ---------- */
+    let _c = 0;
+    function uid(){ return 's' + Date.now().toString(36) + (_c++).toString(36); }
+
+    function load(){
+      try{
+        const raw = localStorage.getItem(KEY);
+        if(raw){ const arr = JSON.parse(raw); if(Array.isArray(arr)) return arr; }
+      }catch(e){}
+      const seed = SEED_SPOTS.map(s => Object.assign({ id: uid(), status:'Want to go', rating:0 }, s));
+      try{ localStorage.setItem(KEY, JSON.stringify(seed)); }catch(e){}
+      return seed;
+    }
+    function save(){ try{ localStorage.setItem(KEY, JSON.stringify(spots)); }catch(e){ toast('Could not save — storage may be full.'); } }
+
+    let spots = load();
+
+    /* ---------- maths ---------- */
+    function haversine(aLat,aLng,bLat,bLng){
+      const R = 6371; // km
+      const dLat = (bLat-aLat)*Math.PI/180, dLng = (bLng-aLng)*Math.PI/180;
+      const la1 = aLat*Math.PI/180, la2 = bLat*Math.PI/180;
+      const h = Math.sin(dLat/2)**2 + Math.cos(la1)*Math.cos(la2)*Math.sin(dLng/2)**2;
+      return 2 * R * Math.asin(Math.sqrt(h));
+    }
+    function distOf(s){ return haversine(HOME.lat, HOME.lng, s.lat, s.lng); }
+    function fmtKm(km){ return km < 10 ? km.toFixed(1)+' km' : Math.round(km)+' km'; }
+    // turn a number of minutes into '3 hr 37 min' / '1 hr' / '45 min'
+    function fmtDrive(mins){
+      mins = Math.max(0, Math.round(mins||0));
+      if(mins < 60) return mins + ' min';
+      const h = Math.floor(mins/60), m = mins%60;
+      return m===0 ? h+' hr' : h+' hr '+m+' min';
+    }
+    function starStr(n){ let o=''; for(let i=1;i<=5;i++) o += (i<=n?'★':'☆'); return o; }
+    function byId(id){ return spots.find(s => s.id===id); }
+    function esc(t){ return String(t==null?'':t).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+    /* =======================================================================
+       MAP SET-UP
+       Zoomed out to show a wide view of NSW with Sydney roughly centred, so
+       spots 3–4 hrs away are visible. He can still pinch/scroll to zoom freely.
+       ======================================================================= */
+    const map = L.map('map', { zoomControl:true, minZoom:4, maxZoom:18, tap:true })
+                 .setView([-33.85, 151.0], 7);
+    map.attributionControl.setPrefix(false); // remove the 'Leaflet' logo/link
+
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom:19,
+      attribution:'© OpenStreetMap' // tiny credit kept — required to keep using the free maps
+    }).addTo(map);
+
+    const canHover = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+
+    /* ---------- marker icons ---------- */
+    const TENT = '<svg viewBox="0 0 24 24" fill="#fff"><path fill-rule="evenodd" d="M12 5 21 19 3 19 Z M12 11 15 19 9 19 Z"/></svg>';
+    const HOUSE = '<svg viewBox="0 0 24 24" fill="#fff"><path d="M12 3 3 11h2v8h5v-5h4v5h5v-8h2L12 3z"/></svg>';
+
+    function campIcon(status){
+      const cls = status==='Been there' ? 'm-been' : 'm-want';
+      return L.divIcon({
+        className: 'camp-marker ' + cls,
+        html: '<div class="pin">'+TENT+'</div>',
+        iconSize:[40,40], iconAnchor:[20,38], popupAnchor:[0,-36]
+      });
+    }
+    const homeIcon = L.divIcon({
+      className:'home-marker',
+      html:'<div class="pin">'+HOUSE+'</div>',
+      iconSize:[46,46], iconAnchor:[23,44], popupAnchor:[0,-42]
+    });
+
+    // HOME marker — distinct from the campsites
+    L.marker([HOME.lat, HOME.lng], { icon:homeIcon, zIndexOffset:1000 })
+      .addTo(map)
+      .bindTooltip("'Home'", { permanent:false, direction:'top' })
+      .bindPopup("<div class='cp-name'>'Home'</div><div class='cp-row'>This is your starting point.<br>All distances are measured from here.</div>");
+
+    /* ---------- camp markers ---------- */
+    const markerById = {};
+    const campLayer = L.layerGroup().addTo(map);
+
+    function popupHTML(s){
+      const d = distOf(s);
+      const dogTxt = s.dogs==='yes' ? 'Yes' : s.dogs==='no' ? 'No' : 'Unsure';
+      const toiletTxt = s.toilets==='yes' ? 'Yes' : s.toilets==='no' ? 'No' : 'Unsure';
+      const wdTxt = s.fourwd==='yes' ? 'Needed' : s.fourwd==='no' ? 'Not needed' : 'Unsure';
+      const ratingHTML = s.rating>0
+        ? '<span class="cp-stars">'+starStr(s.rating)+'</span>'
+        : '<span style="color:var(--muted);font-size:13px">Not rated yet</span>';
+      const badge = s.status==='Been there'
+        ? '<span class="badge been">Been there</span>'
+        : '<span class="badge want">Want to go</span>';
+      const notes = s.notes ? '<div class="cp-notes">'+esc(s.notes)+'</div>' : '';
+      return ''+
+        '<div class="cp-name">\''+esc(s.name)+'\'</div>'+
+        '<div class="cp-badges">'+badge+ratingHTML+'</div>'+
+        '<div class="cp-dist">'+fmtKm(d)+' <small>from home</small></div>'+
+        '<div class="cp-row">🚗 '+fmtDrive(s.drive)+' drive &nbsp;·&nbsp; 🐾 Dogs: '+dogTxt+'</div>'+
+        '<div class="cp-row">🚻 Toilets: '+toiletTxt+' &nbsp;·&nbsp; 🚙 4WD: '+wdTxt+'</div>'+
+        notes+
+        '<div class="cp-actions">'+
+          '<button class="cp-edit" onclick="CM.edit(\''+s.id+'\')">Edit</button>'+
+          '<button class="cp-del" onclick="CM.del(\''+s.id+'\')">Delete</button>'+
+        '</div>';
+    }
+
+    function renderMarkers(){
+      campLayer.clearLayers();
+      for(const k in markerById) delete markerById[k];
+      spots.forEach(s => {
+        const m = L.marker([s.lat, s.lng], { icon:campIcon(s.status) })
+                   .bindPopup(popupHTML(s), { maxWidth:280, className:'camp-popup', autoPanPadding:[20,60] });
+        // Desktop: show details on HOVER. Touch: default tap opens the popup.
+        if(canHover){ m.on('mouseover', () => m.openPopup()); }
+        m.addTo(campLayer);
+        markerById[s.id] = m;
+      });
+      applyFilters(); // keep current highlight state
+    }
+
+    /* =======================================================================
+       TABS
+       ======================================================================= */
+    function switchTab(name){
+      document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab===name));
+      document.getElementById('view-map').classList.toggle('active', name==='map');
+      document.getElementById('view-search').classList.toggle('active', name==='search');
+      if(name==='map'){ setTimeout(() => map.invalidateSize(), 50); }
+    }
+    document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+
+    /* =======================================================================
+       FILTERS
+       ======================================================================= */
+    const filters = { drive:Infinity, dogs:'any', status:'any', rating:0, toilets:'any', fourwd:'any' };
+
+    function filtersActive(){
+      return filters.drive!==Infinity || filters.dogs!=='any' || filters.status!=='any' ||
+             filters.rating>0 || filters.toilets!=='any' || filters.fourwd!=='any';
+    }
+    function matchSpot(s){
+      if((s.drive||0) > filters.drive) return false;
+      if(filters.dogs==='yes' && s.dogs!=='yes') return false;       // dogs OK
+      if(filters.dogs==='no'  && s.dogs!=='no')  return false;       // dogs forbidden
+      if(filters.toilets==='no' && s.toilets!=='no') return false;   // bring toilets (no toilets)
+      if(filters.fourwd==='yes' && s.fourwd!=='yes') return false;   // 4WD needed
+      if(filters.status!=='any' && s.status!==filters.status) return false;
+      if((s.rating||0) < filters.rating) return false;
+      return true;
+    }
+
+    // chip groups (single-select)
+    function wireChips(groupId, onPick){
+      const g = document.getElementById(groupId);
+      g.addEventListener('click', e => {
+        const b = e.target.closest('button'); if(!b) return;
+        g.querySelectorAll('button').forEach(x => x.classList.toggle('active', x===b));
+        onPick(b);
+        applyFilters();
+      });
+    }
+    wireChips('filDrive',   b => filters.drive   = (b.dataset.min==='Infinity'?Infinity:parseInt(b.dataset.min,10)));
+    wireChips('filDogs',    b => filters.dogs    = b.dataset.val);
+    wireChips('filToilets', b => filters.toilets = b.dataset.val);
+    wireChips('filFourwd',  b => filters.fourwd  = b.dataset.val);
+    wireChips('filStatus',  b => filters.status  = b.dataset.val);
+
+    // minimum-rating stars
+    function buildStars(container, get, set){
+      const el = document.getElementById(container);
+      const clearLabel = container==='fRating' ? 'Clear' : 'No min';
+      function draw(){
+        let h='';
+        for(let i=1;i<=5;i++) h += '<span class="s'+(i<=get()?' on':'')+'" data-v="'+i+'">★</span>';
+        h += '<span class="clear" data-v="0">'+clearLabel+'</span>';
+        el.innerHTML = h;
+      }
+      el.addEventListener('click', e => {
+        const t = e.target.closest('[data-v]'); if(!t) return;
+        set(parseInt(t.dataset.v,10)); draw();
+        if(container==='filRating') applyFilters();
+        if(container==='fRating') updateFormDist(); // refresh nothing critical, keeps draw in sync
+      });
+      draw();
+      return draw;
+    }
+    const drawFilStars = buildStars('filRating', () => filters.rating, v => filters.rating = v);
+
+    function applyFilters(){
+      const active = filtersActive();
+      // 1) highlight / dim markers on the map
+      spots.forEach(s => {
+        const m = markerById[s.id]; if(!m) return;
+        const el = m.getElement(); if(!el) return;
+        const ok = matchSpot(s);
+        el.classList.toggle('dim', active && !ok);
+        el.classList.toggle('match', active && ok);
+      });
+      // 2) results list (sorted by distance from home)
+      const list = spots.filter(matchSpot).slice().sort((a,b) => distOf(a)-distOf(b));
+      renderResults(list, active);
+    }
+
+    function renderResults(list, active){
+      const head = document.getElementById('resultsCount');
+      const box = document.getElementById('results');
+      head.textContent = active
+        ? (list.length + (list.length===1?' spot matches':' spots match'))
+        : (spots.length + ' spots, nearest first');
+      if(!list.length){ box.innerHTML = '<div class="empty">No spots match these filters.<br>Try widening them.</div>'; return; }
+      box.innerHTML = list.map(s => {
+        const d = distOf(s);
+        const badge = s.status==='Been there'
+          ? '<span class="rbadge been">Been there</span>'
+          : '<span class="rbadge want">Want to go</span>';
+        const stars = s.rating>0 ? '<span class="rstars">'+starStr(s.rating)+'</span>' : '';
+        const dog = s.dogs==='yes'?'🐾 dogs OK':s.dogs==='no'?'🚫 no dogs':'🐾 dogs?';
+        const toi = s.toilets==='yes'?'🚻 toilets':s.toilets==='no'?'🚻 no toilets':'🚻 toilets?';
+        const wd  = s.fourwd==='yes'?'🚙 4WD needed':s.fourwd==='no'?'🚗 2WD ok':'🚙 4WD?';
+        return '<div class="rcard" data-id="'+s.id+'">'+
+            '<div class="rinfo">'+
+              '<div class="rname">\''+esc(s.name)+'\'</div>'+
+              '<div class="rmeta">'+badge+stars+'</div>'+
+              '<div class="rmeta" style="margin-top:4px">🚗 '+fmtDrive(s.drive)+' · '+dog+'</div>'+
+              '<div class="rmeta" style="margin-top:2px">'+toi+' · '+wd+'</div>'+
+            '</div>'+
+            '<div class="rdist"><b>'+fmtKm(d)+'</b><span>from home</span></div>'+
+          '</div>';
+      }).join('');
+    }
+
+    // tap a result → jump to it on the map
+    document.getElementById('results').addEventListener('click', e => {
+      const card = e.target.closest('.rcard'); if(!card) return;
+      const id = card.dataset.id; const s = byId(id); if(!s) return;
+      switchTab('map');
+      setTimeout(() => {
+        map.invalidateSize();
+        map.setView([s.lat, s.lng], Math.max(map.getZoom(), 12));
+        const m = markerById[id]; if(m) m.openPopup();
+      }, 80);
+    });
+
+    document.getElementById('clearFilters').addEventListener('click', () => {
+      filters.drive=Infinity; filters.dogs='any'; filters.status='any'; filters.rating=0;
+      filters.toilets='any'; filters.fourwd='any';
+      document.querySelectorAll('#filDrive button').forEach(b => b.classList.toggle('active', b.dataset.min==='Infinity'));
+      document.querySelectorAll('#filDogs button').forEach(b => b.classList.toggle('active', b.dataset.val==='any'));
+      document.querySelectorAll('#filToilets button').forEach(b => b.classList.toggle('active', b.dataset.val==='any'));
+      document.querySelectorAll('#filFourwd button').forEach(b => b.classList.toggle('active', b.dataset.val==='any'));
+      document.querySelectorAll('#filStatus button').forEach(b => b.classList.toggle('active', b.dataset.val==='any'));
+      drawFilStars();
+      applyFilters();
+    });
+
+    /* =======================================================================
+       ADD / EDIT FORM
+       ======================================================================= */
+    const form = { status:'Want to go', dogs:'unsure', rating:0, toilets:'unsure', fourwd:'unsure' };
+    let editingId = null;
+    let pickMode = false;
+    let draftMarker = null;
+    let formDraft = null;
+
+    const $ = id => document.getElementById(id);
+
+    const drawFormStars = buildStars('fRating', () => form.rating, v => form.rating = v);
+
+    function wireSeg(groupId, field){
+      const g = $(groupId);
+      g.addEventListener('click', e => {
+        const b = e.target.closest('button'); if(!b) return;
+        form[field] = b.dataset.val;
+        g.querySelectorAll('button').forEach(x => x.classList.toggle('active', x===b));
+      });
+    }
+    wireSeg('fStatus','status');
+    wireSeg('fDogs','dogs');
+    wireSeg('fToilets','toilets');
+    wireSeg('fFourwd','fourwd');
+
+    function setSeg(groupId, val){
+      $(groupId).querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.val===val));
+    }
+
+    function updateFormDist(){
+      const lat = parseFloat($('fLat').value), lng = parseFloat($('fLng').value);
+      if(isFinite(lat) && isFinite(lng)){
+        $('fDist').textContent = '📍 ' + fmtKm(haversine(HOME.lat,HOME.lng,lat,lng)) + ' from home (straight line)';
+      }else{
+        $('fDist').textContent = '';
+      }
+    }
+    // split total minutes into the two form boxes (hours / minutes)
+    function setDriveBoxes(totalMins){
+      totalMins = Math.max(0, Math.round(totalMins||0));
+      $('fDriveH').value = Math.floor(totalMins/60) || '';
+      $('fDriveM').value = (totalMins%60) || '';
+    }
+    // read the two boxes back into total minutes
+    function readDriveBoxes(){
+      const h = parseInt($('fDriveH').value,10), m = parseInt($('fDriveM').value,10);
+      const total = (isFinite(h)&&h>=0?h:0)*60 + (isFinite(m)&&m>=0?m:0);
+      return total;
+    }
+    $('fLat').addEventListener('input', updateFormDist);
+    $('fLng').addEventListener('input', updateFormDist);
+
+    function openForm(spot){
+      editingId = spot ? spot.id : null;
+      $('formTitle').textContent = spot ? "'Edit spot'" : "'Add a spot'";
+      $('delBtn').classList.toggle('hidden', !spot);
+
+      form.status  = spot ? spot.status : 'Want to go';
+      form.dogs    = spot ? spot.dogs   : 'unsure';
+      form.rating  = spot ? (spot.rating||0) : 0;
+      form.toilets = spot ? (spot.toilets||'unsure') : 'unsure';
+      form.fourwd  = spot ? (spot.fourwd||'unsure') : 'unsure';
+
+      $('fName').value  = spot ? spot.name  : '';
+      setDriveBoxes(spot ? (spot.drive||0) : 0);
+      $('fNotes').value = spot ? (spot.notes||'') : '';
+      $('fLat').value   = spot ? spot.lat : '';
+      $('fLng').value   = spot ? spot.lng : '';
+
+      setSeg('fStatus', form.status);
+      setSeg('fDogs', form.dogs);
+      setSeg('fToilets', form.toilets);
+      setSeg('fFourwd', form.fourwd);
+      drawFormStars();
+      updateFormDist();
+
+      $('formOverlay').classList.remove('hidden');
+      const sheetEl = document.querySelector('.sheet');
+      sheetEl.classList.remove('dragging');
+      sheetEl.style.transform = '';
+    }
+
+    function closeForm(){
+      $('formOverlay').classList.add('hidden');
+      editingId = null; pickMode = false; formDraft = null;
+      $('pickBanner').classList.add('hidden');
+      document.body.classList.remove('picking');
+      if(draftMarker){ map.removeLayer(draftMarker); draftMarker = null; }
+    }
+
+    /* ---- Drag the sheet down to dismiss ---- */
+    (function(){
+      const grip = $('sheetGrip');
+      const sheet = document.querySelector('.sheet');
+      let startY = 0, curY = 0, dragging = false;
+
+      function down(e){
+        dragging = true;
+        startY = (e.touches ? e.touches[0].clientY : e.clientY);
+        curY = 0;
+        sheet.classList.add('dragging');
+        sheet.style.transition = 'none';
+        e.preventDefault();
+      }
+      function move(e){
+        if(!dragging) return;
+        const y = (e.touches ? e.touches[0].clientY : e.clientY);
+        curY = y - startY;
+        if(curY < 0) curY = 0;               // can't drag up past top
+        sheet.style.transform = 'translateY(' + curY + 'px)';
+      }
+      function up(){
+        if(!dragging) return;
+        dragging = false;
+        sheet.style.transition = '';
+        // dismiss if dragged down more than 120px, else snap back
+        if(curY > 120){
+          closeForm();
+          // reset transform after the overlay hides
+          sheet.classList.remove('dragging');
+          sheet.style.transform = '';
+        }else{
+          sheet.classList.remove('dragging');
+          sheet.style.transform = '';
+        }
+      }
+
+      grip.addEventListener('touchstart', down, {passive:false});
+      grip.addEventListener('touchmove', move, {passive:false});
+      grip.addEventListener('touchend', up);
+      grip.addEventListener('mousedown', down);
+      window.addEventListener('mousemove', move);
+      window.addEventListener('mouseup', up);
+    })();
+
+    $('addBtn').addEventListener('click', () => openForm(null));
+    $('cancelBtn').addEventListener('click', closeForm);
+
+    // tap-outside to close
+    $('formOverlay').addEventListener('click', e => { if(e.target===$('formOverlay')) closeForm(); });
+
+    // ----- pick location on the map -----
+    $('pickBtn').addEventListener('click', () => {
+      formDraft = { name:$('fName').value, driveH:$('fDriveH').value, driveM:$('fDriveM').value, notes:$('fNotes').value };
+      $('formOverlay').classList.add('hidden');
+      $('pickBanner').classList.remove('hidden');
+      document.body.classList.add('picking');
+      pickMode = true;
+      switchTab('map');
+      setTimeout(() => map.invalidateSize(), 50);
+    });
+    $('pickCancel').addEventListener('click', () => {
+      pickMode = false;
+      $('pickBanner').classList.add('hidden');
+      document.body.classList.remove('picking');
+      $('formOverlay').classList.remove('hidden');
+    });
+
+    map.on('click', e => {
+      if(!pickMode) return;
+      pickMode = false;
+      $('pickBanner').classList.add('hidden');
+      document.body.classList.remove('picking');
+      const { lat, lng } = e.latlng;
+      $('fLat').value = lat.toFixed(5);
+      $('fLng').value = lng.toFixed(5);
+      if(draftMarker) map.removeLayer(draftMarker);
+      draftMarker = L.marker([lat,lng], { icon:campIcon(form.status), opacity:0.85 }).addTo(map);
+      if(formDraft){ $('fName').value=formDraft.name; $('fDriveH').value=formDraft.driveH; $('fDriveM').value=formDraft.driveM; $('fNotes').value=formDraft.notes; }
+      updateFormDist();
+      $('formOverlay').classList.remove('hidden');
+    });
+
+    // ----- save -----
+    $('saveBtn').addEventListener('click', () => {
+      const name = $('fName').value.trim();
+      const lat = parseFloat($('fLat').value), lng = parseFloat($('fLng').value);
+      const drive = readDriveBoxes();
+      if(!name){ toast('Please give the spot a name.'); return; }
+      if(!isFinite(lat) || !isFinite(lng) || lat<-90 || lat>90 || lng<-180 || lng>180){
+        toast('Please set a location (tap the map or type coordinates).'); return;
+      }
+      const data = {
+        id: editingId || uid(),
+        name, status: form.status, dogs: form.dogs, rating: form.rating,
+        toilets: form.toilets, fourwd: form.fourwd,
+        drive,
+        lat, lng, notes: $('fNotes').value.trim()
+      };
+      if(editingId){
+        const i = spots.findIndex(s => s.id===editingId);
+        if(i>=0) spots[i] = data;
+      }else{
+        spots.push(data);
+      }
+      save();
+      const id = data.id;
+      closeForm();
+      renderMarkers();
+      toast(editingId===null ? 'Spot saved' : 'Saved');
+      map.setView([data.lat, data.lng], Math.max(map.getZoom(), 11));
+      const m = markerById[id]; if(m) setTimeout(() => m.openPopup(), 150);
+    });
+
+    // ----- delete -----
+    $('delBtn').addEventListener('click', () => {
+      if(!editingId) return;
+      const s = byId(editingId);
+      if(confirm("Delete '"+(s?s.name:'this spot')+"'? This cannot be undone.")){
+        spots = spots.filter(x => x.id!==editingId);
+        save(); closeForm(); renderMarkers(); applyFilters();
+        toast('Spot deleted');
+      }
+    });
+
+    /* ---------- popup buttons reach these (CM = Camping Map) ---------- */
+    window.CM = {
+      edit(id){ const s = byId(id); if(s){ map.closePopup(); openForm(s); } },
+      del(id){
+        const s = byId(id); if(!s) return;
+        if(confirm("Delete '"+s.name+"'? This cannot be undone.")){
+          spots = spots.filter(x => x.id!==id);
+          save(); renderMarkers(); applyFilters(); map.closePopup();
+          toast('Spot deleted');
+        }
+      }
+    };
+
+    /* ---------- toast ---------- */
+    let toastT;
+    function toast(msg){
+      const t = $('toast'); t.textContent = msg; t.classList.add('show');
+      clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2200);
+    }
+
+    /* =======================================================================
+       PWA: web app manifest + icons + (best-effort) service worker.
+       Everything is generated in-page so the whole app stays in ONE file.
+       ======================================================================= */
+    function buildIcons(){
+      const icons = []; let apple = '';
+      [192,512].forEach(sz => {
+        const c = document.createElement('canvas'); c.width = c.height = sz;
+        const x = c.getContext('2d'); const u = sz/24;
+        x.fillStyle = '#2e7d32'; x.fillRect(0,0,sz,sz);
+        x.fillStyle = '#ffffff';
+        x.beginPath();
+        x.moveTo(12*u,5*u); x.lineTo(21*u,19*u); x.lineTo(3*u,19*u); x.closePath();   // tent
+        x.moveTo(12*u,11*u); x.lineTo(15*u,19*u); x.lineTo(9*u,19*u); x.closePath();  // doorway hole
+        x.fill('evenodd');
+        const url = c.toDataURL('image/png');
+        icons.push({ src:url, sizes:sz+'x'+sz, type:'image/png', purpose:'any maskable' });
+        if(sz===192) apple = url;
+      });
+      return { icons, apple };
+    }
+
+    try{
+      const { icons, apple } = buildIcons();
+      const base = location.href.split('#')[0].split('?')[0];
+      const dir = base.substring(0, base.lastIndexOf('/')+1);
+      const manifest = {
+        name:'Camping Map', short_name:'Camping Map',
+        description:'Track camping spots on a map.',
+        start_url:base, scope:dir, display:'standalone',
+        background_color:'#eef2ee', theme_color:'#2e7d32', icons
+      };
+      const murl = URL.createObjectURL(new Blob([JSON.stringify(manifest)], {type:'application/manifest+json'}));
+      const ml = document.createElement('link'); ml.rel='manifest'; ml.href=murl; document.head.appendChild(ml);
+      const al = document.createElement('link'); al.rel='apple-touch-icon'; al.href=apple; document.head.appendChild(al);
+    }catch(e){}
+
+    /* Service worker.
+       NOTE: browsers only register service-worker scripts served from http(s),
+       so in strict single-file mode (opening the file directly) this is a no-op.
+       To enable FULL offline once you HOST the app online, create a file called
+       'sw.js' next to index.html containing the SW_CODE below, and replace the
+       registration line with: navigator.serviceWorker.register('sw.js'). */
+    const SW_CODE = [
+      "const C='camping-map-v1';",
+      "const A=['https://unpkg.com/leaflet@1.9.4/dist/leaflet.css','https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'];",
+      "self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>c.addAll(A).catch(()=>{})));});",
+      "self.addEventListener('activate',e=>{self.clients.claim();});",
+      "self.addEventListener('fetch',e=>{if(e.request.method!=='GET')return;e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request).then(resp=>{try{const cp=resp.clone();caches.open(C).then(c=>c.put(e.request,cp));}catch(_){}return resp;}).catch(()=>caches.match(e.request))));});"
+    ].join('\n');
+    if('serviceWorker' in navigator){
+      try{
+        const swurl = URL.createObjectURL(new Blob([SW_CODE], {type:'text/javascript'}));
+        navigator.serviceWorker.register(swurl).catch(() => {});
+      }catch(e){}
+    }
+
+    /* Install hint (only on touch devices, not when already installed) */
+    (function(){
+      const installed = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone;
+      const dismissed = localStorage.getItem('cm.hint') === '1';
+      if(!canHover && !installed && !dismissed){
+        const h = $('installHint'); h.classList.add('show');
+        $('hintClose').addEventListener('click', () => { h.classList.remove('show'); localStorage.setItem('cm.hint','1'); });
+      }
+    })();
+
+    /* =======================================================================
+       GO
+       ======================================================================= */
+    renderMarkers();
+    applyFilters();
+    setTimeout(() => map.invalidateSize(), 200);
+  })();
+  </script>
+</body>
+</html>
