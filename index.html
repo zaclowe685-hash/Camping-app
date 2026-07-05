@@ -131,8 +131,10 @@
     .cp-dist small{font-size:13px;color:var(--muted);font-weight:600}
     .cp-row{font-size:15px;color:#3a463f;margin-bottom:4px}
     .cp-notes{font-size:14px;color:#42504a;background:#f3f7f3;border-radius:10px;padding:8px 10px;margin:8px 0;white-space:pre-wrap}
-    .cp-actions{display:flex;gap:8px;margin-top:10px}
-    .cp-actions button{flex:1;border:none;border-radius:10px;padding:11px 0;font-weight:700}
+    .cp-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+    .cp-actions button{flex:1 1 45%;border:none;border-radius:10px;padding:11px 0;font-weight:700}
+    .cp-dir{background:var(--green);color:#fff}
+    .cp-wx{background:#e3edf8;color:var(--home)}
     .cp-edit{background:#e7f1e8;color:var(--green-d)}
     .cp-del{background:#fbe9e9;color:var(--danger)}
 
@@ -186,6 +188,14 @@
     .btn.danger{background:#fbe9e9;color:var(--danger)}
     .btn.small{padding:10px 14px;font-size:15px}
 
+    .sort-row{display:flex;align-items:center;gap:8px;padding:12px 16px 0;flex-wrap:wrap}
+    .sort-lab{font-size:14px;font-weight:700;color:#34403a}
+    .sort-row button{
+      background:#fff;border:1.5px solid var(--line);color:#34403a;
+      padding:8px 12px;border-radius:18px;font-weight:600;font-size:14px;
+    }
+    .sort-row button.active{background:var(--green);border-color:var(--green);color:#fff}
+
     .results-head{padding:6px 18px 2px;font-size:15px;color:var(--muted);font-weight:600}
     .results{padding:8px 16px 24px;display:flex;flex-direction:column;gap:10px}
     .rcard{
@@ -203,6 +213,16 @@
     .rcard .rdist b{font-size:20px;color:var(--green-d);display:block}
     .rcard .rdist span{font-size:12px;color:var(--muted)}
     .empty{padding:30px 18px;text-align:center;color:var(--muted)}
+
+    /* ===== Weather sheet ===== */
+    .wx-sub{font-size:14px;color:var(--muted);font-weight:600;margin:-6px 0 6px}
+    .wx-row{display:flex;align-items:center;gap:12px;padding:11px 2px;border-bottom:1px solid var(--line);font-size:16px}
+    .wx-row:last-child{border-bottom:0}
+    .wx-day{flex:1;font-weight:700}
+    .wx-ico{font-size:24px;line-height:1}
+    .wx-rain{color:var(--home);font-size:14px;font-weight:700;width:58px;text-align:right}
+    .wx-temp{font-weight:800;width:76px;text-align:right}
+    .wx-temp small{color:var(--muted);font-weight:600}
 
     /* ===== Backup section ===== */
     .backup{margin:6px 16px 30px;padding:16px;background:var(--card);border:1px solid var(--line);border-radius:14px}
@@ -272,6 +292,11 @@
       z-index:1200;opacity:0;transition:.25s;pointer-events:none;box-shadow:var(--shadow);
     }
     #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+    #toast.has-undo{pointer-events:auto}
+    #toast .undo-btn{
+      background:none;border:none;color:#9fdba4;font-weight:800;font-size:15px;
+      margin-left:12px;padding:2px 4px;text-decoration:underline;
+    }
 
     /* Crosshair cursor while picking a location */
     .picking .leaflet-container{cursor:crosshair}
@@ -349,6 +374,12 @@
             <div class="stars-edit" id="filRating"></div>
           </div>
           <button id="clearFilters" class="btn ghost small">Clear filters</button>
+        </div>
+        <div class="sort-row" id="sortRow">
+          <span class="sort-lab">Sort:</span>
+          <button data-sort="dist" class="active">nearest</button>
+          <button data-sort="drive">shortest drive</button>
+          <button data-sort="rating">best rating</button>
         </div>
         <div class="results-head" id="resultsCount"></div>
         <div id="results" class="results"></div>
@@ -444,6 +475,17 @@
         <button id="delBtn" class="btn danger hidden">Delete</button>
         <button id="saveBtn" class="btn primary">Save spot</button>
       </div>
+    </div>
+  </div>
+
+  <!-- ===================== WEATHER SHEET ===================== -->
+  <div id="wxOverlay" class="overlay hidden">
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="wxTitle">
+      <div class="sheet-grab"></div>
+      <h2 id="wxTitle">Weather</h2>
+      <div id="wxSub" class="wx-sub"></div>
+      <div id="wxBody"></div>
+      <div class="form-actions"><button id="wxClose" class="btn ghost">Close</button></div>
     </div>
   </div>
 
@@ -735,6 +777,8 @@
         '<div class="cp-row">🚻 Toilets: '+toiletTxt+' &nbsp;·&nbsp; 🚙 4WD: '+wdTxt+'</div>'+
         notes+
         '<div class="cp-actions">'+
+          '<button class="cp-dir" onclick="CM.dir(\''+s.id+'\')">🧭 Directions</button>'+
+          '<button class="cp-wx" onclick="CM.wx(\''+s.id+'\')">🌤️ Weather</button>'+
           '<button class="cp-edit" onclick="CM.edit(\''+s.id+'\')">Edit</button>'+
           '<button class="cp-del" onclick="CM.del(\''+s.id+'\')">Delete</button>'+
         '</div>';
@@ -834,6 +878,21 @@
     }
     const drawFilStars = buildStars('filRating', () => filters.rating, v => filters.rating = v);
 
+    // results-list sort order
+    let sortBy = 'dist';
+    const SORTERS = {
+      dist:   (a,b) => distOf(a)-distOf(b),
+      drive:  (a,b) => (a.drive||0)-(b.drive||0) || distOf(a)-distOf(b),
+      rating: (a,b) => (b.rating||0)-(a.rating||0) || distOf(a)-distOf(b)
+    };
+    const SORT_LABEL = { dist:'nearest first', drive:'shortest drive first', rating:'best rated first' };
+    document.getElementById('sortRow').addEventListener('click', e => {
+      const b = e.target.closest('button'); if(!b) return;
+      sortBy = b.dataset.sort;
+      document.querySelectorAll('#sortRow button').forEach(x => x.classList.toggle('active', x===b));
+      applyFilters();
+    });
+
     function applyFilters(){
       const active = filtersActive();
       // 1) highlight / dim markers on the map
@@ -844,8 +903,8 @@
         el.classList.toggle('dim', active && !ok);
         el.classList.toggle('match', active && ok);
       });
-      // 2) results list (sorted by distance from home)
-      const list = spots.filter(matchSpot).slice().sort((a,b) => distOf(a)-distOf(b));
+      // 2) results list, in the chosen sort order
+      const list = spots.filter(matchSpot).slice().sort(SORTERS[sortBy]);
       renderResults(list, active);
     }
 
@@ -853,8 +912,8 @@
       const head = document.getElementById('resultsCount');
       const box = document.getElementById('results');
       head.textContent = active
-        ? (list.length + (list.length===1?' spot matches':' spots match'))
-        : (spots.length + ' spots, nearest first');
+        ? (list.length + (list.length===1?' spot matches':' spots match') + ', ' + SORT_LABEL[sortBy])
+        : (spots.length + ' spots, ' + SORT_LABEL[sortBy]);
       if(!list.length){ box.innerHTML = '<div class="empty">No spots match these filters.<br>Try widening them.</div>'; return; }
       box.innerHTML = list.map(s => {
         const d = distOf(s);
@@ -1108,28 +1167,45 @@
       const m = markerById[id]; if(m) setTimeout(() => m.openPopup(), 150);
     });
 
-    // ----- delete -----
+    // ----- delete (with undo) -----
+    let undoData = null;
+    function deleteSpot(id){
+      const i = spots.findIndex(s => s.id===id);
+      if(i < 0) return;
+      undoData = { spot: spots[i], index: i };
+      spots.splice(i, 1);
+      save(); renderMarkers(); map.closePopup();
+      toastUndo("Deleted "+undoData.spot.name);
+    }
+    function undoDelete(){
+      if(!undoData) return;
+      spots.splice(Math.min(undoData.index, spots.length), 0, undoData.spot);
+      undoData = null;
+      save(); renderMarkers();
+      toast('Spot restored');
+    }
+
     $('delBtn').addEventListener('click', () => {
       if(!editingId) return;
-      const s = byId(editingId);
-      if(confirm("Delete '"+(s?s.name:'this spot')+"'? This cannot be undone.")){
-        spots = spots.filter(x => x.id!==editingId);
-        save(); closeForm(); renderMarkers(); applyFilters();
-        toast('Spot deleted');
-      }
+      const id = editingId;
+      closeForm();
+      deleteSpot(id);
     });
 
     /* ---------- popup buttons reach these (CM = Camping Map) ---------- */
     window.CM = {
       edit(id){ const s = byId(id); if(s){ map.closePopup(); openForm(s); } },
-      del(id){
+      del(id){ deleteSpot(id); },
+      dir(id){
         const s = byId(id); if(!s) return;
-        if(confirm("Delete '"+s.name+"'? This cannot be undone.")){
-          spots = spots.filter(x => x.id!==id);
-          save(); renderMarkers(); applyFilters(); map.closePopup();
-          toast('Spot deleted');
-        }
-      }
+        // Apple devices get Apple Maps, everything else gets Google Maps
+        const apple = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
+        const url = apple
+          ? 'https://maps.apple.com/?daddr='+s.lat+','+s.lng
+          : 'https://www.google.com/maps/dir/?api=1&destination='+s.lat+','+s.lng;
+        window.open(url, '_blank');
+      },
+      wx(id){ const s = byId(id); if(s) openWeather(s); }
     };
 
     /* =======================================================================
@@ -1177,6 +1253,55 @@
           : 'Could not get your location. Try again outside or near a window.');
       }, { enableHighAccuracy:true, timeout:10000, maximumAge:30000 });
     });
+
+    /* =======================================================================
+       WEATHER — 7-day forecast for a spot, from the free Open-Meteo API
+       (no key needed). Needs an internet connection.
+       ======================================================================= */
+    function wmoEmoji(c){
+      if(c===0) return '☀️';
+      if(c<=2) return '🌤️';
+      if(c===3) return '☁️';
+      if(c===45||c===48) return '🌫️';
+      if(c>=51&&c<=57) return '🌦️';
+      if(c>=61&&c<=67) return '🌧️';
+      if(c>=71&&c<=77) return '❄️';
+      if(c>=80&&c<=82) return '🌧️';
+      if(c===85||c===86) return '❄️';
+      if(c>=95) return '⛈️';
+      return '🌡️';
+    }
+
+    function openWeather(s){
+      $('wxTitle').textContent = s.name;
+      $('wxSub').textContent = '7-day forecast';
+      $('wxBody').innerHTML = '<div class="empty">Loading forecast…</div>';
+      $('wxOverlay').classList.remove('hidden');
+      const url = 'https://api.open-meteo.com/v1/forecast?latitude='+s.lat+'&longitude='+s.lng+
+        '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max'+
+        '&timezone=auto&forecast_days=7';
+      fetch(url)
+        .then(r => { if(!r.ok) throw new Error('bad response'); return r.json(); })
+        .then(j => {
+          const d = j.daily;
+          $('wxBody').innerHTML = d.time.map((t, i) => {
+            const day = i===0 ? 'Today'
+              : new Date(t+'T12:00').toLocaleDateString('en-AU', { weekday:'short', day:'numeric', month:'short' });
+            const rain = d.precipitation_probability_max[i];
+            return '<div class="wx-row">'+
+              '<span class="wx-day">'+day+'</span>'+
+              '<span class="wx-ico">'+wmoEmoji(d.weather_code[i])+'</span>'+
+              '<span class="wx-rain">'+(rain!=null ? '💧'+rain+'%' : '')+'</span>'+
+              '<span class="wx-temp">'+Math.round(d.temperature_2m_max[i])+'° <small>/ '+Math.round(d.temperature_2m_min[i])+'°</small></span>'+
+            '</div>';
+          }).join('');
+        })
+        .catch(() => {
+          $('wxBody').innerHTML = '<div class="empty">Couldn’t load the forecast.<br>Check your internet connection and try again.</div>';
+        });
+    }
+    $('wxClose').addEventListener('click', () => $('wxOverlay').classList.add('hidden'));
+    $('wxOverlay').addEventListener('click', e => { if(e.target===$('wxOverlay')) $('wxOverlay').classList.add('hidden'); });
 
     /* =======================================================================
        BACKUP — export / import all spots as a JSON file
@@ -1234,8 +1359,18 @@
     /* ---------- toast ---------- */
     let toastT;
     function toast(msg){
-      const t = $('toast'); t.textContent = msg; t.classList.add('show');
+      const t = $('toast'); t.textContent = msg;
+      t.classList.remove('has-undo'); t.classList.add('show');
       clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2200);
+    }
+    // toast with an Undo button — stays up longer so there's time to tap it
+    function toastUndo(msg){
+      const t = $('toast');
+      t.innerHTML = esc(msg) + '<button class="undo-btn">Undo</button>';
+      t.querySelector('.undo-btn').addEventListener('click', undoDelete);
+      t.classList.add('show','has-undo');
+      clearTimeout(toastT);
+      toastT = setTimeout(() => { t.classList.remove('show','has-undo'); undoData = null; }, 6000);
     }
 
     /* =======================================================================
