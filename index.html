@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>'Camping Map'</title>
+  <title>Camping Map</title>
   <meta name="description" content="Track camping spots on a map — distance from home, drive time, dogs and ratings." />
   <meta name="theme-color" content="#2e7d32" />
 
@@ -129,6 +129,19 @@
     /* ===== Search / filter tab ===== */
     .search-head{padding:18px 18px 6px}
     .search-head h2{font-size:24px}
+    .search-box{position:relative;margin:10px 16px 0}
+    .search-box .mag{position:absolute;left:14px;top:50%;transform:translateY(-50%);font-size:17px;pointer-events:none;opacity:.6}
+    .search-box input{
+      width:100%;border:1.5px solid var(--line);border-radius:14px;
+      padding:13px 44px 13px 42px;font-size:16px;font-family:inherit;background:#fff;color:var(--text);
+      -webkit-appearance:none;appearance:none;
+    }
+    .search-box input:focus{outline:none;border-color:var(--green)}
+    .search-box .clear-q{
+      position:absolute;right:8px;top:50%;transform:translateY(-50%);
+      background:#eef2ee;border:none;color:var(--muted);border-radius:50%;
+      width:30px;height:30px;font-size:15px;line-height:1;
+    }
     .filters{padding:6px 16px 4px}
     .f-group{margin:14px 0}
     .f-label{font-size:15px;font-weight:700;color:#34403a;margin-bottom:8px}
@@ -167,6 +180,13 @@
     .rcard .rdist b{font-size:20px;color:var(--green-d);display:block}
     .rcard .rdist span{font-size:12px;color:var(--muted)}
     .empty{padding:30px 18px;text-align:center;color:var(--muted)}
+
+    /* ===== Backup section ===== */
+    .backup{margin:6px 16px 30px;padding:16px;background:var(--card);border:1px solid var(--line);border-radius:14px}
+    .backup .f-label{margin-bottom:4px}
+    .backup-hint{margin:0 0 12px;font-size:14px;color:var(--muted)}
+    .backup-btns{display:flex;gap:10px}
+    .backup-btns .btn{flex:1}
 
     /* ===== Add / edit form (bottom sheet) ===== */
     .overlay{position:fixed;inset:0;z-index:1000;background:rgba(15,25,18,.45);
@@ -253,7 +273,12 @@
 
       <!-- ===================== SEARCH TAB ===================== -->
       <section id="view-search" class="view">
-        <div class="search-head"><h2>'Search &amp; filter'</h2></div>
+        <div class="search-head"><h2>Search &amp; filter</h2></div>
+        <div class="search-box">
+          <span class="mag">🔍</span>
+          <input id="filName" type="search" placeholder="Search name or notes…" autocomplete="off" />
+          <button id="filNameClear" class="clear-q hidden" aria-label="Clear search">✕</button>
+        </div>
         <div class="filters">
           <div class="f-group">
             <div class="f-label">Max drive time from home</div>
@@ -303,6 +328,16 @@
         </div>
         <div class="results-head" id="resultsCount"></div>
         <div id="results" class="results"></div>
+
+        <div class="backup">
+          <div class="f-label">Backup</div>
+          <p class="backup-hint">Spots are saved on this device only. Export a backup file every now and then so nothing is lost if the browser clears its data.</p>
+          <div class="backup-btns">
+            <button id="exportBtn" class="btn ghost small">⬇️ Export backup</button>
+            <button id="importBtn" class="btn ghost small">⬆️ Import backup</button>
+          </div>
+          <input id="importFile" type="file" accept=".json,application/json" class="hidden" />
+        </div>
       </section>
     </main>
 
@@ -318,11 +353,11 @@
     <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="formTitle">
       <div class="sheet-grip" id="sheetGrip">
         <div class="sheet-grab"></div>
-        <h2 id="formTitle">'Add a spot'</h2>
+        <h2 id="formTitle">Add a spot</h2>
       </div>
 
       <label class="fld"><span>Name of the spot</span>
-        <input id="fName" type="text" placeholder="e.g. 'Pretty Beach'" autocomplete="off" />
+        <input id="fName" type="text" placeholder="e.g. Pretty Beach" autocomplete="off" />
       </label>
 
       <div class="fld"><span>Status</span>
@@ -649,8 +684,8 @@
     // HOME marker — distinct from the campsites
     L.marker([HOME.lat, HOME.lng], { icon:homeIcon, zIndexOffset:1000 })
       .addTo(map)
-      .bindTooltip("'Home'", { permanent:false, direction:'top' })
-      .bindPopup("<div class='cp-name'>'Home'</div><div class='cp-row'>This is your starting point.<br>All distances are measured from here.</div>");
+      .bindTooltip("Home", { permanent:false, direction:'top' })
+      .bindPopup("<div class='cp-name'>Home</div><div class='cp-row'>This is your starting point.<br>All distances are measured from here.</div>");
 
     /* ---------- camp markers ---------- */
     const markerById = {};
@@ -669,7 +704,7 @@
         : '<span class="badge want">Want to go</span>';
       const notes = s.notes ? '<div class="cp-notes">'+esc(s.notes)+'</div>' : '';
       return ''+
-        '<div class="cp-name">\''+esc(s.name)+'\'</div>'+
+        '<div class="cp-name">'+esc(s.name)+'</div>'+
         '<div class="cp-badges">'+badge+ratingHTML+'</div>'+
         '<div class="cp-dist">'+fmtKm(d)+' <small>from home</small></div>'+
         '<div class="cp-row">🚗 '+fmtDrive(s.drive)+' drive &nbsp;·&nbsp; 🐾 Dogs: '+dogTxt+'</div>'+
@@ -709,13 +744,14 @@
     /* =======================================================================
        FILTERS
        ======================================================================= */
-    const filters = { drive:Infinity, dogs:'any', status:'any', rating:0, toilets:'any', fourwd:'any' };
+    const filters = { q:'', drive:Infinity, dogs:'any', status:'any', rating:0, toilets:'any', fourwd:'any' };
 
     function filtersActive(){
-      return filters.drive!==Infinity || filters.dogs!=='any' || filters.status!=='any' ||
+      return filters.q!=='' || filters.drive!==Infinity || filters.dogs!=='any' || filters.status!=='any' ||
              filters.rating>0 || filters.toilets!=='any' || filters.fourwd!=='any';
     }
     function matchSpot(s){
+      if(filters.q && !((s.name+' '+(s.notes||'')).toLowerCase().includes(filters.q))) return false;
       if((s.drive||0) > filters.drive) return false;
       if(filters.dogs==='yes' && s.dogs!=='yes') return false;       // dogs OK
       if(filters.dogs==='no'  && s.dogs!=='no')  return false;       // dogs forbidden
@@ -736,6 +772,17 @@
         applyFilters();
       });
     }
+    // name / notes text search
+    const nameInput = document.getElementById('filName');
+    const nameClear = document.getElementById('filNameClear');
+    function setQuery(v){
+      filters.q = v.trim().toLowerCase();
+      nameClear.classList.toggle('hidden', filters.q==='');
+      applyFilters();
+    }
+    nameInput.addEventListener('input', () => setQuery(nameInput.value));
+    nameClear.addEventListener('click', () => { nameInput.value=''; setQuery(''); nameInput.focus(); });
+
     wireChips('filDrive',   b => filters.drive   = (b.dataset.min==='Infinity'?Infinity:parseInt(b.dataset.min,10)));
     wireChips('filDogs',    b => filters.dogs    = b.dataset.val);
     wireChips('filToilets', b => filters.toilets = b.dataset.val);
@@ -796,7 +843,7 @@
         const wd  = s.fourwd==='yes'?'🚙 4WD needed':s.fourwd==='no'?'🚗 2WD ok':'🚙 4WD?';
         return '<div class="rcard" data-id="'+s.id+'">'+
             '<div class="rinfo">'+
-              '<div class="rname">\''+esc(s.name)+'\'</div>'+
+              '<div class="rname">'+esc(s.name)+'</div>'+
               '<div class="rmeta">'+badge+stars+'</div>'+
               '<div class="rmeta" style="margin-top:4px">🚗 '+fmtDrive(s.drive)+' · '+dog+'</div>'+
               '<div class="rmeta" style="margin-top:2px">'+toi+' · '+wd+'</div>'+
@@ -819,6 +866,7 @@
     });
 
     document.getElementById('clearFilters').addEventListener('click', () => {
+      filters.q=''; nameInput.value=''; nameClear.classList.add('hidden');
       filters.drive=Infinity; filters.dogs='any'; filters.status='any'; filters.rating=0;
       filters.toilets='any'; filters.fourwd='any';
       document.querySelectorAll('#filDrive button').forEach(b => b.classList.toggle('active', b.dataset.min==='Infinity'));
@@ -885,7 +933,7 @@
 
     function openForm(spot){
       editingId = spot ? spot.id : null;
-      $('formTitle').textContent = spot ? "'Edit spot'" : "'Add a spot'";
+      $('formTitle').textContent = spot ? "Edit spot" : "Add a spot";
       $('delBtn').classList.toggle('hidden', !spot);
 
       form.status  = spot ? spot.status : 'Want to go';
@@ -1028,9 +1076,10 @@
       }
       save();
       const id = data.id;
+      const wasEditing = editingId !== null;   // closeForm() clears editingId, so remember it first
       closeForm();
       renderMarkers();
-      toast(editingId===null ? 'Spot saved' : 'Saved');
+      toast(wasEditing ? 'Saved' : 'Spot saved');
       map.setView([data.lat, data.lng], Math.max(map.getZoom(), 11));
       const m = markerById[id]; if(m) setTimeout(() => m.openPopup(), 150);
     });
@@ -1058,6 +1107,59 @@
         }
       }
     };
+
+    /* =======================================================================
+       BACKUP — export / import all spots as a JSON file
+       ======================================================================= */
+    $('exportBtn').addEventListener('click', () => {
+      const d = new Date();
+      const stamp = d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+      const blob = new Blob([JSON.stringify(spots, null, 2)], { type:'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'camping-spots-'+stamp+'.json';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      toast('Backup saved ('+spots.length+' spots)');
+    });
+
+    $('importBtn').addEventListener('click', () => $('importFile').click());
+    $('importFile').addEventListener('change', e => {
+      const file = e.target.files[0];
+      e.target.value = ''; // so picking the same file again still fires 'change'
+      if(!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        let arr;
+        try{ arr = JSON.parse(reader.result); }catch(err){ toast('That file is not a valid backup.'); return; }
+        if(!Array.isArray(arr)){ toast('That file is not a valid backup.'); return; }
+        // keep only entries that look like real spots, and fill in safe defaults
+        const clean = arr
+          .filter(s => s && typeof s.name==='string' && s.name.trim() && isFinite(+s.lat) && isFinite(+s.lng))
+          .map(s => ({
+            id: (typeof s.id==='string' && s.id) ? s.id : uid(),
+            name: s.name.trim(),
+            status: s.status==='Been there' ? 'Been there' : 'Want to go',
+            dogs:    ['yes','no','unsure'].indexOf(s.dogs)    >= 0 ? s.dogs    : 'unsure',
+            toilets: ['yes','no','unsure'].indexOf(s.toilets) >= 0 ? s.toilets : 'unsure',
+            fourwd:  ['yes','no','unsure'].indexOf(s.fourwd)  >= 0 ? s.fourwd  : 'unsure',
+            rating: Math.min(5, Math.max(0, parseInt(s.rating,10)||0)),
+            drive: Math.max(0, Math.round(+s.drive)||0),
+            lat:+s.lat, lng:+s.lng,
+            notes: typeof s.notes==='string' ? s.notes : ''
+          }));
+        if(!clean.length){ toast('No camping spots found in that file.'); return; }
+        if(!confirm('Replace your current '+spots.length+' spots with the '+clean.length+' from this backup?')) return;
+        spots = clean;
+        save();
+        renderMarkers();
+        toast('Imported '+clean.length+' spots');
+      };
+      reader.onerror = () => toast('Could not read that file.');
+      reader.readAsText(file);
+    });
 
     /* ---------- toast ---------- */
     let toastT;
