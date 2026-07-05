@@ -68,6 +68,29 @@
     }
     .fab:active{transform:scale(.97);background:var(--green-d)}
 
+    /* Floating 'my location' button */
+    .locate-fab{
+      position:absolute;left:14px;bottom:16px;z-index:600;
+      width:52px;height:52px;border-radius:50%;background:#fff;border:none;
+      font-size:22px;box-shadow:var(--shadow);
+      display:flex;align-items:center;justify-content:center;
+    }
+    .locate-fab:active{transform:scale(.95)}
+    .locate-fab.busy{opacity:.55;pointer-events:none}
+
+    /* 'You are here' blue dot */
+    .me-marker{background:transparent;border:0}
+    .me-dot{
+      width:18px;height:18px;background:var(--home);border:3px solid #fff;border-radius:50%;
+      box-shadow:0 0 0 2px rgba(21,101,192,.35),0 2px 6px rgba(0,0,0,.35);
+      animation:mepulse 2s ease-out infinite;
+    }
+    @keyframes mepulse{
+      0%{box-shadow:0 0 0 2px rgba(21,101,192,.35),0 2px 6px rgba(0,0,0,.35)}
+      50%{box-shadow:0 0 0 9px rgba(21,101,192,.12),0 2px 6px rgba(0,0,0,.35)}
+      100%{box-shadow:0 0 0 2px rgba(21,101,192,.35),0 2px 6px rgba(0,0,0,.35)}
+    }
+
     /* Small dismissible install hint */
     #installHint{
       position:absolute;left:10px;right:10px;bottom:16px;z-index:600;
@@ -265,6 +288,7 @@
       <section id="view-map" class="view active">
         <div id="map"></div>
         <button id="addBtn" class="fab" aria-label="Add a camping spot">＋ Add spot</button>
+        <button id="locateBtn" class="locate-fab" aria-label="Show my location">📍</button>
         <div id="installHint">
           <span>Tip: tap your browser's Share button, then 'Add to Home Screen' to install this app.</span>
           <button id="hintClose">Got it</button>
@@ -1107,6 +1131,52 @@
         }
       }
     };
+
+    /* =======================================================================
+       MY LOCATION — 📍 button drops a blue 'you are here' dot on the map.
+       Uses the phone/laptop's built-in GPS via the browser (no API key).
+       ======================================================================= */
+    const meIcon = L.divIcon({ className:'me-marker', html:'<div class="me-dot"></div>', iconSize:[24,24], iconAnchor:[12,12] });
+    let meMarker = null, meCircle = null;
+
+    function nearestSpotText(lat, lng){
+      let best = null, bestD = Infinity;
+      spots.forEach(s => {
+        const d = haversine(lat, lng, s.lat, s.lng);
+        if(d < bestD){ bestD = d; best = s; }
+      });
+      return best ? 'Nearest spot: <b>'+esc(best.name)+'</b> ('+fmtKm(bestD)+' away)' : '';
+    }
+
+    $('locateBtn').addEventListener('click', () => {
+      if(!('geolocation' in navigator)){ toast('Location is not supported on this device.'); return; }
+      const btn = $('locateBtn');
+      btn.classList.add('busy');
+      navigator.geolocation.getCurrentPosition(pos => {
+        btn.classList.remove('busy');
+        const lat = pos.coords.latitude, lng = pos.coords.longitude;
+        const acc = pos.coords.accuracy || 0;
+        if(meMarker) map.removeLayer(meMarker);
+        if(meCircle) map.removeLayer(meCircle);
+        // faint circle showing GPS accuracy (capped so a rough fix doesn't swallow the map)
+        meCircle = L.circle([lat,lng], { radius:Math.min(acc,2000), color:'#1565c0', weight:1, fillColor:'#1565c0', fillOpacity:.12 }).addTo(map);
+        meMarker = L.marker([lat,lng], { icon:meIcon, zIndexOffset:900 })
+          .addTo(map)
+          .bindPopup(
+            '<div class="cp-name">You are here</div>'+
+            '<div class="cp-row">🏠 '+fmtKm(haversine(lat,lng,HOME.lat,HOME.lng))+' from home</div>'+
+            '<div class="cp-row">⛺ '+nearestSpotText(lat,lng)+'</div>'
+          );
+        switchTab('map');
+        map.setView([lat,lng], Math.max(map.getZoom(), 11));
+        meMarker.openPopup();
+      }, err => {
+        btn.classList.remove('busy');
+        toast(err.code===1
+          ? 'Location permission was denied — allow it in your browser settings.'
+          : 'Could not get your location. Try again outside or near a window.');
+      }, { enableHighAccuracy:true, timeout:10000, maximumAge:30000 });
+    });
 
     /* =======================================================================
        BACKUP — export / import all spots as a JSON file
