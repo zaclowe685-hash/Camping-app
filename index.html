@@ -236,6 +236,7 @@
     .backup-hint{margin:0 0 12px;font-size:14px;color:var(--muted)}
     .backup-btns{display:flex;gap:10px}
     .backup-btns .btn{flex:1}
+    .ver{text-align:center;font-size:12px;color:var(--muted);padding:0 0 26px}
 
     /* ===== Add / edit form (bottom sheet) ===== */
     .overlay{position:fixed;inset:0;z-index:1000;background:rgba(15,25,18,.45);
@@ -399,6 +400,7 @@
           </div>
           <input id="importFile" type="file" accept=".json,application/json" class="hidden" />
         </div>
+        <div class="ver">Camping Map v2 — booking links &amp; cost badges</div>
       </section>
     </main>
 
@@ -1563,7 +1565,7 @@
        'sw.js' next to index.html containing the SW_CODE below, and replace the
        registration line with: navigator.serviceWorker.register('sw.js'). */
     const SW_CODE = [
-      "const C='camping-map-v1';",
+      "const C='camping-map-v2';",
       "const A=['https://unpkg.com/leaflet@1.9.4/dist/leaflet.css','https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'];",
       "self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>c.addAll(A).catch(()=>{})));});",
       "self.addEventListener('activate',e=>{self.clients.claim();});",
