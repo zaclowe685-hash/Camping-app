@@ -126,6 +126,11 @@
     .badge{font-size:13px;font-weight:700;padding:3px 9px;border-radius:20px;color:#fff}
     .badge.been{background:var(--green)}
     .badge.want{background:var(--amber)}
+    /* cost badges — outlined so they read differently from the status badges */
+    .badge.cost,.rbadge.cost{background:#fff;border:1.5px solid}
+    .badge.cost-free,.rbadge.cost-free{color:#1e7d3f;border-color:#1e7d3f}
+    .badge.cost-paid,.rbadge.cost-paid{color:#b26a00;border-color:#b26a00}
+    .badge.cost-unsure,.rbadge.cost-unsure{color:#7c868f;border-color:#a5adb5}
     .cp-stars{color:var(--star);font-size:16px;letter-spacing:1px}
     .cp-dist{font-size:22px;font-weight:800;color:var(--green-d);margin:2px 0 8px}
     .cp-dist small{font-size:13px;color:var(--muted);font-weight:600}
@@ -133,6 +138,7 @@
     .cp-notes{font-size:14px;color:#42504a;background:#f3f7f3;border-radius:10px;padding:8px 10px;margin:8px 0;white-space:pre-wrap}
     .cp-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
     .cp-actions button{flex:1 1 45%;border:none;border-radius:10px;padding:11px 0;font-weight:700}
+    .cp-link{flex-basis:100% !important;background:#ede7f6;color:#4527a0}
     .cp-dir{background:var(--green);color:#fff}
     .cp-wx{background:#e3edf8;color:var(--home)}
     .cp-edit{background:#e7f1e8;color:var(--green-d)}
@@ -446,6 +452,18 @@
         </div>
       </div>
 
+      <div class="fld"><span>Cost</span>
+        <div class="seg" id="fCost">
+          <button type="button" data-val="free">Free</button>
+          <button type="button" data-val="paid">Paid</button>
+          <button type="button" data-val="unsure">Unsure</button>
+        </div>
+      </div>
+
+      <label class="fld"><span>Website / booking link (optional)</span>
+        <input id="fLink" type="url" placeholder="https://…" autocomplete="off" inputmode="url" />
+      </label>
+
       <div class="fld"><span>Rating (for places you've been)</span>
         <div class="stars-edit" id="fRating"></div>
       </div>
@@ -673,18 +691,121 @@
         notes:"Private Hipcamp riverside camping property on farmland adjoining the Macquarie Rivulet near Calderwood/Shellharbour, close to Macquarie Pass NP. Composting/bush toilet; dogs on lead; rural unsealed access (4WD/AWD recommended after rain)." }
     ];
 
+    /* =======================================================================
+       COST + BOOKING LINKS — researched July 2026 (web search, one pass each;
+       prices change, so treat as a guide). Matched to spots BY NAME, so
+       existing saved data gets these filled in without touching anything else.
+       cost: 'free' | 'paid' | 'unsure'
+       ======================================================================= */
+    const SPOT_INFO = {
+      "Bretti Reserve": { cost:"free", link:"https://www.midcoast.nsw.gov.au/Recreation/Find-a-Facility/Outdoor-Facilities/Bretti-Reserve" },
+      "Lani's Island (Wallis Lake)": { cost:"paid", link:"https://www.lanis.com.au/" },
+      "Sunny Corner State Forest": { cost:"free", link:"https://www.forestrycorporation.com.au/visit/forests/sunny-corner-state-forest" },
+      "The Pines (Watagans)": { cost:"free", link:"https://www.nationalparks.nsw.gov.au/camping-and-accommodation/campgrounds/the-pines-campground" },
+      "Bridle Track (Bathurst to Hill End)": { cost:"free", link:"https://www.bathurstregion.com.au/things-to-do/get-outdoors/four-wheel-driving-in-the-bathurst-region/the-bridle-track-4x4/" },
+      "Wingello State Forest": { cost:"free", link:"https://www.forestrycorporation.com.au/visit/forests/wingello-state-forest" },
+      "Dobbie Rim": { cost:"free", link:"https://www.forestrycorporation.com.au/visit/forests/chichester-telegherry" },
+      "Wee Jasper": { cost:"paid", link:"https://reflectionsholidays.com.au/parks/wee-jasper/camping/" },
+      "Glenworth Valley": { cost:"paid", link:"https://glenworth.com.au/" },
+      "Mulla Villa (Wollombi)": { cost:"paid", link:"https://www.hipcamp.com/en-AU/land/new-south-wales-mulla-villa-farm-r57hy6rz" },
+      "Camp on Hunter (Elderslie)": { cost:"paid", link:"https://www.hipcamp.com/en-AU/land/new-south-wales-camp-on-hunter-elderslie-6p0hpqr0" },
+      "Casuarina / Turpentine (Watagans)": { cost:"free", link:"https://www.forestrycorporation.com.au/visiting/forests/olney-state-forest" },
+      "Mungo Brush (Myall Lakes)": { cost:"paid", link:"https://www.nationalparks.nsw.gov.au/camping-and-accommodation/campgrounds/mungo-brush-campground" },
+      "Waymakers Rest (Moonan Brook)": { cost:"paid", link:"https://www.airbnb.com.au/rooms/1079238573271676042" },
+      "Wangi Wangi (Lake Macquarie)": { cost:"paid", link:"https://lakemacholidayparks.com.au/wangi-point-caravan-park/" },
+      "Del Rio (Wisemans Ferry)": { cost:"paid", link:"https://delrioresort.com.au/" },
+      "Wanderlust Retreat (Putty)": { cost:"paid", link:"https://wanderlustretreat.com.au/" },
+      "Tiona (Wallis Lake)": { cost:"paid", link:"https://tiona.com.au/" },
+      "Turon Gates": { cost:"paid", link:"https://www.turongates.com/camping" },
+      "Honeymoon Bay (Jervis Bay)": { cost:"paid", link:"https://www.defence.gov.au/about/locations-property/beecroft-weapons-range-peninsula" },
+      "Dunns Swamp (Ganguddy)": { cost:"paid", link:"https://www.nationalparks.nsw.gov.au/camping-and-accommodation/campgrounds/ganguddy-dunns-swamp-campground" },
+      "BIG4 Nelligen": { cost:"paid", link:"https://www.big4.com.au/caravan-parks/nsw/south-coast/nelligen-holiday-park" },
+      "Fraser Island / Bribie Island (QLD)": { cost:"paid", link:"https://parks.qld.gov.au/parks/kgari-fraser/camping" },
+      "Mann River": { cost:"free", link:"https://www.nationalparks.nsw.gov.au/camping-and-accommodation/campgrounds/mann-river-campground-and-picnic-area" },
+      "Swans Crossing": { cost:"free", link:"https://www.forestrycorporation.com.au/visit/forests/chichester-telegherry" },
+      "Macquarie Woods (Oberon)": { cost:"free", link:"https://www.nsw.gov.au/visiting-and-exploring-nsw/locations-and-attractions/macquarie-woods-recreation-area" },
+      "Mill Creek (Dharug NP)": { cost:"paid", link:"https://www.nationalparks.nsw.gov.au/camping-and-accommodation/campgrounds/mill-creek-campground" },
+      "Hawkesbury River Rural Campground": { cost:"paid", link:"https://www.hipcamp.com/en-AU/d/australia/new-south-wales/hawkesbury-river/camping/all" },
+      "Coorongooba (Capertee)": { cost:"paid", link:"https://www.nationalparks.nsw.gov.au/camping-and-accommodation/campgrounds/coorongooba-campground" },
+      "Point Plomer": { cost:"paid", link:"https://www.nationalparks.nsw.gov.au/camping-and-accommodation/campgrounds/point-plomer-campground" },
+      "Diamond Head (Crowdy Bay)": { cost:"paid", link:"https://www.nationalparks.nsw.gov.au/camping-and-accommodation/campgrounds/diamond-head-campground" },
+      "Nelson Bay (Port Stephens)": { cost:"paid", link:"https://www.beachsideholidays.com.au/" },
+      "Settlers Arms (St Albans)": { cost:"paid", link:"https://www.settlersarmsinn.com/" },
+      "Crescent Head": { cost:"paid", link:"https://www.macleayvalleycoastholidayparks.com.au/crescent-head/" },
+      "Turon River campsite": { cost:"paid", link:"https://www.nationalparks.nsw.gov.au/camping-and-accommodation/campgrounds/the-diggings-campground" },
+      "Gillards (Crowdy Bay)": { cost:"paid", link:"https://www.nationalparks.nsw.gov.au/camping-and-accommodation/campgrounds/gillards-campground" },
+      "Termeil Point (Meroo NP)": { cost:"paid", link:"https://www.nationalparks.nsw.gov.au/camping-and-accommodation/campgrounds/termeil-point-campground" },
+      "Pine Gums (Goulburn)": { cost:"paid", link:"https://www.hipcamp.com/en-AU/land/new-south-wales-pine-gums-via-goulburn-zwjhvyyq" },
+      "Bahwidgee (Tumut River)": { cost:"paid", link:"https://www.hipcamp.com/en-AU/land/new-south-wales-bahwidgee-on-tumut-river-mxvhr086" },
+      "Bungonia": { cost:"paid", link:"https://www.nationalparks.nsw.gov.au/camping-and-accommodation/campgrounds/bungonia-campground" },
+      "Wollondilly River Station": { cost:"paid", link:"https://directory.fullrangecamping.com.au/item/wollondilly-river-station-cg/" },
+      "Camp Treachery (Seal Rocks)": { cost:"paid", link:"https://www.treacherycamp.com.au/camping/" },
+      "Bermagui": { cost:"paid", link:"https://begavalley.nsw.gov.au/" },
+      "Manning River (Barrington Tops SF)": { cost:"free", link:"https://www.nsw.gov.au/visiting-and-exploring-nsw/locations-and-attractions/manning-river-barrington-tops-state-forest" },
+      "Camp Cobark (Barrington)": { cost:"paid", link:"https://www.campcobark.com.au/" },
+      "Ganyamalbaa (Worimi / Stockton)": { cost:"paid", link:"https://worimiconservationlands.com/camping/" },
+      "Potato Point": { cost:"paid", link:"https://www.nationalparks.nsw.gov.au/visit-a-park/parks/eurobodalla-national-park" },
+      "Lake Lyell (Lithgow)": { cost:"paid", link:"https://www.lakelyellrecreationpark.com.au/" },
+      "Micalong Creek (Wee Jasper)": { cost:"paid", link:"https://reflectionsholidays.com.au/parks/wee-jasper/" },
+      "Coolendel": { cost:"paid", link:"https://www.coolendel.camp/" },
+      "Bendeela (Kangaroo Valley)": { cost:"free", link:"https://www.waternsw.com.au/nsw-dams/greater-sydney-dams/bendeela-recreation-area" },
+      "Bents Basin": { cost:"paid", link:"https://www.nationalparks.nsw.gov.au/camping-and-accommodation/campgrounds/bents-basin-campground" },
+      "Patonga": { cost:"paid", link:"https://patongacamping.cchp.com.au/" },
+      "Riverside Rest (near Yamba)": { cost:"paid", link:"https://www.hipcamp.com/en-AU/land/new-south-wales-riverside-rest-kk9h68y6" },
+      "Bonnie Vale (Royal NP)": { cost:"paid", link:"https://www.nationalparks.nsw.gov.au/camping-and-accommodation/campgrounds/bonnie-vale-campground" },
+      "Blueys Beach (Pacific Palms)": { cost:"paid", link:"https://pacificpalmsholidays.com.au/suburbs/blueys-beach/" },
+      "Cudgegong Waters Park": { cost:"paid", link:"https://www.cudgegongwaterspark.com.au/" },
+      "Belmont Wetlands": { cost:"paid", link:"https://www.belmontwetlands.com.au/camping.html" },
+      "Glen Davis": { cost:"free", link:"https://directory.fullrangecamping.com.au/item/glen-davis-campground-fc/" },
+      "Lake Glenbawn (Scone)": { cost:"paid", link:"https://reflectionsholidays.com.au/parks/lake-glenbawn/camping/" },
+      "The Ruins (Myall Lakes)": { cost:"paid", link:"https://www.nationalparks.nsw.gov.au/camping-and-accommodation/campgrounds/the-ruins-campground" },
+      "BarraCrab (Karuah)": { cost:"paid", link:"https://www.big4karuahjetty.com.au/" },
+      "Blackheath Glen (Megalong Valley)": { cost:"paid", link:"https://www.blackheathtouristpark.com.au/" },
+      "Depot Beach (Murramarang)": { cost:"paid", link:"https://www.nationalparks.nsw.gov.au/camping-and-accommodation/campgrounds/depot-beach-campground" },
+      "Knorrit Flat Riverside Camp": { cost:"paid", link:"https://knorritflat.com/" },
+      "Anchorage Park (Urunga)": { cost:"paid", link:"https://www.hipcamp.com/en-AU/land/new-south-wales-anchorage-park-urunga-qeohj5vz" },
+      "Freemans (Watagans)": { cost:"paid", link:"https://www.nationalparks.nsw.gov.au/camping-and-accommodation/campgrounds/freemans-campground" },
+      "Hat Head": { cost:"paid", link:"https://www.nationalparks.nsw.gov.au/visit-a-park/parks/hat-head-national-park" },
+      "Jones Bridge Reserve (Tumut)": { cost:"paid", link:"https://reflectionsholidays.com.au/parks/wee-jasper/camping/" },
+      "The Last Post (Colo)": { cost:"paid", link:"https://www.hipcamp.com/en-AU/d/australia/new-south-wales/colo/camping/all" },
+      "Shady Acres (Colo River)": { cost:"paid", link:"https://www.hipcamp.com/en-AU/land/new-south-wales-shady-acres-colo-river-mxvhrqp9" },
+      "Mystical Mountain (Mangrove Mountain)": { cost:"paid", link:"https://www.hipcamp.com/en-AU/land/new-south-wales-mystical-mountain-dw9he5w9" },
+      "Canoelands Valley": { cost:"paid", link:"https://www.hipcamp.com/en-AU/land/new-south-wales-canoelands-orchard-camping-1xmh8dqe" },
+      "Nevertime (Yarramalong)": { cost:"paid", link:"https://www.hipcamp.com/en-AU/land/new-south-wales-nevertime-6p0hll5w" },
+      "Mellows Ridge (Calderwood)": { cost:"paid", link:"https://www.hipcamp.com/en-AU/land/new-south-wales-mellows-ridge-lz9hvxvy" }
+    };
+
     const KEY = 'campingMap.spots.v3';
 
     /* ---------- storage ---------- */
     let _c = 0;
     function uid(){ return 's' + Date.now().toString(36) + (_c++).toString(36); }
 
+    // Fill in cost + link (matched by name) on spots that don't have them yet.
+    // Never overwrites a value the user has already set. Returns true if anything changed.
+    function applyInfo(arr){
+      let changed = false;
+      arr.forEach(s => {
+        const info = SPOT_INFO[s.name];
+        if(s.cost === undefined){ s.cost = info ? info.cost : 'unsure'; changed = true; }
+        if(s.link === undefined){ s.link = info ? info.link : ''; changed = true; }
+      });
+      return changed;
+    }
+
     function load(){
       try{
         const raw = localStorage.getItem(KEY);
-        if(raw){ const arr = JSON.parse(raw); if(Array.isArray(arr)) return arr; }
+        if(raw){
+          const arr = JSON.parse(raw);
+          if(Array.isArray(arr)){
+            if(applyInfo(arr)){ try{ localStorage.setItem(KEY, JSON.stringify(arr)); }catch(e){} }
+            return arr;
+          }
+        }
       }catch(e){}
       const seed = SEED_SPOTS.map(s => Object.assign({ id: uid(), status:'Want to go', rating:0 }, s));
+      applyInfo(seed);
       try{ localStorage.setItem(KEY, JSON.stringify(seed)); }catch(e){}
       return seed;
     }
@@ -768,15 +889,24 @@
       const badge = s.status==='Been there'
         ? '<span class="badge been">Been there</span>'
         : '<span class="badge want">Want to go</span>';
+      const costBadge = s.cost==='free'
+        ? '<span class="badge cost cost-free">Free</span>'
+        : s.cost==='paid'
+          ? '<span class="badge cost cost-paid">Paid</span>'
+          : '<span class="badge cost cost-unsure">Cost?</span>';
       const notes = s.notes ? '<div class="cp-notes">'+esc(s.notes)+'</div>' : '';
+      const linkBtn = s.link
+        ? '<button class="cp-link" onclick="CM.link(\''+s.id+'\')">🔗 Website &amp; bookings</button>'
+        : '';
       return ''+
         '<div class="cp-name">'+esc(s.name)+'</div>'+
-        '<div class="cp-badges">'+badge+ratingHTML+'</div>'+
+        '<div class="cp-badges">'+badge+costBadge+ratingHTML+'</div>'+
         '<div class="cp-dist">'+fmtKm(d)+' <small>from home</small></div>'+
         '<div class="cp-row">🚗 '+fmtDrive(s.drive)+' drive &nbsp;·&nbsp; 🐾 Dogs: '+dogTxt+'</div>'+
         '<div class="cp-row">🚻 Toilets: '+toiletTxt+' &nbsp;·&nbsp; 🚙 4WD: '+wdTxt+'</div>'+
         notes+
         '<div class="cp-actions">'+
+          linkBtn+
           '<button class="cp-dir" onclick="CM.dir(\''+s.id+'\')">🧭 Directions</button>'+
           '<button class="cp-wx" onclick="CM.wx(\''+s.id+'\')">🌤️ Weather</button>'+
           '<button class="cp-edit" onclick="CM.edit(\''+s.id+'\')">Edit</button>'+
@@ -920,6 +1050,11 @@
         const badge = s.status==='Been there'
           ? '<span class="rbadge been">Been there</span>'
           : '<span class="rbadge want">Want to go</span>';
+        const costB = s.cost==='free'
+          ? '<span class="rbadge cost cost-free">Free</span>'
+          : s.cost==='paid'
+            ? '<span class="rbadge cost cost-paid">Paid</span>'
+            : '<span class="rbadge cost cost-unsure">Cost?</span>';
         const stars = s.rating>0 ? '<span class="rstars">'+starStr(s.rating)+'</span>' : '';
         const dog = s.dogs==='yes'?'🐾 dogs OK':s.dogs==='no'?'🚫 no dogs':'🐾 dogs?';
         const toi = s.toilets==='yes'?'🚻 toilets':s.toilets==='no'?'🚻 no toilets':'🚻 toilets?';
@@ -927,7 +1062,7 @@
         return '<div class="rcard" data-id="'+s.id+'">'+
             '<div class="rinfo">'+
               '<div class="rname">'+esc(s.name)+'</div>'+
-              '<div class="rmeta">'+badge+stars+'</div>'+
+              '<div class="rmeta">'+badge+costB+stars+'</div>'+
               '<div class="rmeta" style="margin-top:4px">🚗 '+fmtDrive(s.drive)+' · '+dog+'</div>'+
               '<div class="rmeta" style="margin-top:2px">'+toi+' · '+wd+'</div>'+
             '</div>'+
@@ -964,7 +1099,7 @@
     /* =======================================================================
        ADD / EDIT FORM
        ======================================================================= */
-    const form = { status:'Want to go', dogs:'unsure', rating:0, toilets:'unsure', fourwd:'unsure' };
+    const form = { status:'Want to go', dogs:'unsure', rating:0, toilets:'unsure', fourwd:'unsure', cost:'unsure' };
     let editingId = null;
     let pickMode = false;
     let draftMarker = null;
@@ -986,6 +1121,7 @@
     wireSeg('fDogs','dogs');
     wireSeg('fToilets','toilets');
     wireSeg('fFourwd','fourwd');
+    wireSeg('fCost','cost');
 
     function setSeg(groupId, val){
       $(groupId).querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.val===val));
@@ -1024,10 +1160,12 @@
       form.rating  = spot ? (spot.rating||0) : 0;
       form.toilets = spot ? (spot.toilets||'unsure') : 'unsure';
       form.fourwd  = spot ? (spot.fourwd||'unsure') : 'unsure';
+      form.cost    = spot ? (spot.cost||'unsure') : 'unsure';
 
       $('fName').value  = spot ? spot.name  : '';
       setDriveBoxes(spot ? (spot.drive||0) : 0);
       $('fNotes').value = spot ? (spot.notes||'') : '';
+      $('fLink').value  = spot ? (spot.link||'') : '';
       $('fLat').value   = spot ? spot.lat : '';
       $('fLng').value   = spot ? spot.lng : '';
 
@@ -1035,6 +1173,7 @@
       setSeg('fDogs', form.dogs);
       setSeg('fToilets', form.toilets);
       setSeg('fFourwd', form.fourwd);
+      setSeg('fCost', form.cost);
       drawFormStars();
       updateFormDist();
 
@@ -1147,9 +1286,10 @@
       const data = {
         id: editingId || uid(),
         name, status: form.status, dogs: form.dogs, rating: form.rating,
-        toilets: form.toilets, fourwd: form.fourwd,
+        toilets: form.toilets, fourwd: form.fourwd, cost: form.cost,
         drive,
-        lat, lng, notes: $('fNotes').value.trim()
+        lat, lng, notes: $('fNotes').value.trim(),
+        link: $('fLink').value.trim()
       };
       if(editingId){
         const i = spots.findIndex(s => s.id===editingId);
@@ -1205,7 +1345,11 @@
           : 'https://www.google.com/maps/dir/?api=1&destination='+s.lat+','+s.lng;
         window.open(url, '_blank');
       },
-      wx(id){ const s = byId(id); if(s) openWeather(s); }
+      wx(id){ const s = byId(id); if(s) openWeather(s); },
+      link(id){
+        const s = byId(id);
+        if(s && s.link) window.open(s.link, '_blank');
+      }
     };
 
     /* =======================================================================
@@ -1340,6 +1484,8 @@
             dogs:    ['yes','no','unsure'].indexOf(s.dogs)    >= 0 ? s.dogs    : 'unsure',
             toilets: ['yes','no','unsure'].indexOf(s.toilets) >= 0 ? s.toilets : 'unsure',
             fourwd:  ['yes','no','unsure'].indexOf(s.fourwd)  >= 0 ? s.fourwd  : 'unsure',
+            cost:    ['free','paid','unsure'].indexOf(s.cost) >= 0 ? s.cost    : 'unsure',
+            link: typeof s.link==='string' ? s.link : '',
             rating: Math.min(5, Math.max(0, parseInt(s.rating,10)||0)),
             drive: Math.max(0, Math.round(+s.drive)||0),
             lat:+s.lat, lng:+s.lng,
