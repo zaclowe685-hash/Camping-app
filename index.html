@@ -18,6 +18,8 @@
         href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
         integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
         crossorigin="" />
+  <!-- Marker clustering plugin (groups pins when zoomed out) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" crossorigin="" />
 
   <style>
     :root{
@@ -142,7 +144,7 @@
     .cp-dir{background:var(--green);color:#fff}
     .cp-wx{background:#e3edf8;color:var(--home)}
     .cp-edit{background:#e7f1e8;color:var(--green-d)}
-    .cp-del{background:#fbe9e9;color:var(--danger)}
+    .cp-del{background:#fbe9e9;color:var(--danger);flex-basis:100% !important}
 
     /* ===== Bottom tab bar ===== */
     .tabbar{
@@ -307,6 +309,107 @@
 
     /* Crosshair cursor while picking a location */
     .picking .leaflet-container{cursor:crosshair}
+    /* While picking: existing pins must not steal the tap, and the floating
+       buttons get out of the way so they can't reset the half-filled form */
+    .picking .camp-marker,.picking .home-marker,.picking .me-marker{pointer-events:none}
+    .picking .fab,.picking .locate-fab{display:none}
+
+    /* ===== Location tools in the add form ===== */
+    .geo-row{display:flex;gap:8px;margin-bottom:10px}
+    .geo-row input{
+      flex:1;min-width:0;border:1.5px solid var(--line);border-radius:12px;
+      padding:12px 14px;font-size:16px;font-family:inherit;background:#fbfdfb;color:var(--text);
+      -webkit-appearance:none;appearance:none;
+    }
+    .geo-row input:focus{outline:none;border-color:var(--green)}
+    .geo-row button{background:var(--green);color:#fff;border:none;border-radius:12px;padding:0 16px;font-weight:700}
+    .geo-row button:active{background:var(--green-d)}
+    .geo-results{margin:-4px 0 10px;border:1.5px solid var(--line);border-radius:12px;overflow:hidden;background:#fff}
+    .geo-results button{display:block;width:100%;text-align:left;background:none;border:none;border-bottom:1px solid var(--line);padding:11px 12px;font-size:14px;color:#34403a}
+    .geo-results button:last-child{border-bottom:0}
+    .geo-results button:active{background:#eef6ee}
+    .geo-hint{font-size:13px;color:var(--muted);padding:10px 12px}
+    .loc-btns{display:flex;gap:8px}
+    .loc-btns .pick{flex:1;margin-bottom:10px;padding:12px 6px}
+    .distline small{display:block;font-size:13px;color:var(--muted);font-weight:600;margin-top:2px}
+
+    /* ===== Marker clusters ===== */
+    .camp-cluster{background:transparent;border:0}
+    .cluster-bubble{
+      width:40px;height:40px;border-radius:50%;
+      background:var(--green);color:#fff;border:3px solid #fff;
+      display:flex;align-items:center;justify-content:center;
+      font-weight:800;font-size:15px;box-shadow:0 3px 10px rgba(0,0,0,.3);
+    }
+    .picking .camp-cluster{pointer-events:none}
+
+    /* ===== Drive-time rings ===== */
+    .rings-fab{bottom:80px;font-size:22px}
+    .rings-fab.on{background:var(--green);color:#fff}
+    .ring-label{background:transparent;border:0}
+    .ring-label span{
+      background:rgba(255,255,255,.85);color:var(--green-d);font-size:12px;font-weight:800;
+      padding:3px 8px;border-radius:10px;border:1px solid rgba(46,125,50,.35);
+      box-shadow:0 1px 4px rgba(0,0,0,.15);white-space:nowrap;
+    }
+
+    /* ===== Trips tab ===== */
+    #view-trips.active{display:block;overflow-y:auto;-webkit-overflow-scrolling:touch}
+    .trips-head{padding:18px 18px 6px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+    .trips-head h2{font-size:24px}
+    .trip-add{background:var(--green);color:#fff;border:none;border-radius:22px;padding:10px 16px;font-weight:700;font-size:15px;flex-shrink:0}
+    .trip-add:active{background:var(--green-d)}
+    .trip-sec{padding:4px 18px 2px;font-size:15px;color:var(--muted);font-weight:700;margin-top:8px}
+    .trips-list{padding:8px 16px 8px;display:flex;flex-direction:column;gap:10px}
+    .tcard{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;box-shadow:0 2px 6px rgba(20,40,25,.05)}
+    .tcard:active{background:#f6faf6}
+    .tcard .tname{font-size:18px;font-weight:800}
+    .tcard .twhen{font-size:14px;color:#46524b;margin-top:3px}
+    .tcard .tcount{display:inline-block;background:#e7f1e8;color:var(--green-d);font-size:13px;font-weight:800;border-radius:14px;padding:4px 11px;margin-top:8px}
+    .tcard .tcount.now{background:var(--green);color:#fff}
+    .tcard .tnotes{font-size:14px;color:#42504a;margin-top:6px;white-space:pre-wrap}
+    .tcard.past{opacity:.78}
+    .twx{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+    .twx .twx-day{background:#f3f7f3;border:1px solid var(--line);border-radius:10px;padding:6px 8px;text-align:center;font-size:12px;font-weight:700;color:#42504a;min-width:52px}
+    .twx .twx-day .e{font-size:18px;display:block}
+
+    /* ===== Export-nudge banner ===== */
+    .nudge{
+      margin:12px 16px 0;background:#fff7e6;border:1.5px solid #f0d9a8;border-radius:14px;
+      padding:12px 14px;display:flex;align-items:center;gap:10px;font-size:14px;color:#6b5416;
+    }
+    .nudge span{flex:1}
+    .nudge button{border:none;border-radius:10px;padding:8px 12px;font-weight:700;flex-shrink:0}
+    .nudge .nudge-go{background:var(--green);color:#fff}
+    .nudge .nudge-x{background:none;color:#9a8a55;font-size:16px;padding:8px 6px}
+
+    /* ===== Weather extras (wind + best-day) ===== */
+    .wx-rain{width:50px}
+    .wx-wind{color:#607280;font-size:13px;font-weight:700;width:50px;text-align:right}
+    .wx-temp{width:72px}
+    .wx-row.best{background:#e8f5e9;border-radius:12px;border-bottom-color:transparent;padding-left:10px;padding-right:10px}
+    .wx-best-chip{font-size:11px;font-weight:800;background:var(--green);color:#fff;border-radius:10px;padding:2px 7px;margin-left:6px;vertical-align:middle;white-space:nowrap}
+
+    /* ===== Popup share button ===== */
+    .cp-share{background:#fff3e0;color:#b26a00}
+
+    /* ===== Snapshot restore list ===== */
+    .snap-list{display:flex;flex-direction:column;gap:8px;margin:6px 0}
+    .snap-list button{
+      display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;
+      background:#fbfdfb;border:1.5px solid var(--line);border-radius:12px;
+      padding:12px 14px;font-size:15px;color:#34403a;font-weight:600;text-align:left;
+    }
+    .snap-list button b{color:var(--green-d);flex-shrink:0}
+    .snap-list button:active{background:#eef6ee}
+
+    /* Trip form select */
+    .fld select{
+      width:100%;border:1.5px solid var(--line);border-radius:12px;
+      padding:13px 14px;font-size:16px;font-family:inherit;background:#fbfdfb;color:var(--text);
+      -webkit-appearance:none;appearance:none;
+    }
+    .fld select:focus{outline:none;border-color:var(--green)}
 
     noscript{display:block;padding:40px;text-align:center}
   </style>
@@ -321,6 +424,7 @@
         <div id="map"></div>
         <button id="addBtn" class="fab" aria-label="Add a camping spot">＋ Add spot</button>
         <button id="locateBtn" class="locate-fab" aria-label="Show my location">📍</button>
+        <button id="ringsBtn" class="locate-fab rings-fab" aria-label="Show drive-time rings">⏱️</button>
         <div id="installHint">
           <span>Tip: tap your browser's Share button, then 'Add to Home Screen' to install this app.</span>
           <button id="hintClose">Got it</button>
@@ -330,6 +434,11 @@
       <!-- ===================== SEARCH TAB ===================== -->
       <section id="view-search" class="view">
         <div class="search-head"><h2>Search &amp; filter</h2></div>
+        <div id="nudge" class="nudge hidden">
+          <span>It's been about a month since your last backup — worth exporting one now.</span>
+          <button id="nudgeGo" class="nudge-go">Export</button>
+          <button id="nudgeX" class="nudge-x" aria-label="Dismiss">✕</button>
+        </div>
         <div class="search-box">
           <span class="mag">🔍</span>
           <input id="filName" type="search" placeholder="Search name or notes…" autocomplete="off" />
@@ -377,6 +486,14 @@
             </div>
           </div>
           <div class="f-group">
+            <div class="f-label">Cost</div>
+            <div class="chips" id="filCost">
+              <button data-val="any" class="active">any</button>
+              <button data-val="free">free</button>
+              <button data-val="paid">paid</button>
+            </div>
+          </div>
+          <div class="f-group">
             <div class="f-label">Minimum rating</div>
             <div class="stars-edit" id="filRating"></div>
           </div>
@@ -393,14 +510,26 @@
 
         <div class="backup">
           <div class="f-label">Backup</div>
-          <p class="backup-hint">Spots are saved on this device only. Export a backup file every now and then so nothing is lost if the browser clears its data.</p>
+          <p class="backup-hint">Spots are saved on this device only. The app keeps a few automatic snapshots as a safety net, but exporting a backup file now and then is still the safest.</p>
           <div class="backup-btns">
             <button id="exportBtn" class="btn ghost small">⬇️ Export backup</button>
             <button id="importBtn" class="btn ghost small">⬆️ Import backup</button>
           </div>
+          <div class="backup-btns" style="margin-top:10px">
+            <button id="restoreBtn" class="btn ghost small">🕓 Restore auto-snapshot</button>
+          </div>
           <input id="importFile" type="file" accept=".json,application/json" class="hidden" />
         </div>
-        <div class="ver">Camping Map v2 — booking links &amp; cost badges</div>
+        <div class="ver">Camping Map v4 — road distances, trips &amp; more</div>
+      </section>
+
+      <!-- ===================== TRIPS TAB ===================== -->
+      <section id="view-trips" class="view">
+        <div class="trips-head">
+          <h2>Trips</h2>
+          <button id="tripAddBtn" class="trip-add">＋ Plan a trip</button>
+        </div>
+        <div id="tripsBody"></div>
       </section>
     </main>
 
@@ -408,6 +537,7 @@
     <nav class="tabbar">
       <button class="tab active" data-tab="map"><span class="ico">🗺️</span>Map</button>
       <button class="tab" data-tab="search"><span class="ico">🔍</span>Search</button>
+      <button class="tab" data-tab="trips"><span class="ico">⛺</span>Trips</button>
     </nav>
   </div>
 
@@ -417,6 +547,23 @@
       <div class="sheet-grip" id="sheetGrip">
         <div class="sheet-grab"></div>
         <h2 id="formTitle">Add a spot</h2>
+      </div>
+
+      <div class="fld"><span>Location</span>
+        <div class="geo-row">
+          <input id="fGeoQ" type="search" placeholder="Search a place name…" autocomplete="off" />
+          <button type="button" id="fGeoGo">Search</button>
+        </div>
+        <div id="fGeoRes" class="geo-results hidden"></div>
+        <div class="loc-btns">
+          <button type="button" id="pickBtn" class="pick">🗺️ Tap on the map</button>
+          <button type="button" id="hereBtn" class="pick">📍 My location</button>
+        </div>
+        <div class="coords">
+          <label>Latitude<input id="fLat" type="text" inputmode="decimal" autocomplete="off" placeholder='-33.77 (or paste "lat, lng")' /></label>
+          <label>Longitude<input id="fLng" type="text" inputmode="decimal" autocomplete="off" placeholder="151.25" /></label>
+        </div>
+        <div id="fDist" class="distline"></div>
       </div>
 
       <label class="fld"><span>Name of the spot</span>
@@ -477,15 +624,6 @@
         </div>
       </div>
 
-      <div class="fld"><span>Location</span>
-        <button type="button" id="pickBtn" class="pick">📍 Tap on the map to drop the pin</button>
-        <div class="coords">
-          <label>Latitude<input id="fLat" type="number" step="any" inputmode="decimal" placeholder="-33.77" /></label>
-          <label>Longitude<input id="fLng" type="number" step="any" inputmode="decimal" placeholder="151.25" /></label>
-        </div>
-        <div id="fDist" class="distline"></div>
-      </div>
-
       <label class="fld"><span>Notes (facilities, cost, best season, bookings…)</span>
         <textarea id="fNotes" rows="3" placeholder="Anything worth remembering"></textarea>
       </label>
@@ -509,6 +647,56 @@
     </div>
   </div>
 
+  <!-- ===================== TRIP FORM ===================== -->
+  <div id="tripOverlay" class="overlay hidden">
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="tripTitle">
+      <div class="sheet-grab"></div>
+      <h2 id="tripTitle">Plan a trip</h2>
+      <label class="fld"><span>Where to?</span>
+        <select id="tSpot"></select>
+      </label>
+      <div class="fld"><span>Dates</span>
+        <div class="coords">
+          <label>Arrive<input id="tStart" type="date" /></label>
+          <label>Leave<input id="tEnd" type="date" /></label>
+        </div>
+      </div>
+      <label class="fld"><span>Notes (who's coming, what to bring…)</span>
+        <textarea id="tNotes" rows="2" placeholder="Optional"></textarea>
+      </label>
+      <div class="form-actions">
+        <button id="tCancel" class="btn ghost">Cancel</button>
+        <button id="tDelete" class="btn danger hidden">Delete</button>
+        <button id="tSave" class="btn primary">Save trip</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================== SNAPSHOT RESTORE ===================== -->
+  <div id="snapOverlay" class="overlay hidden">
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="snapTitle">
+      <div class="sheet-grab"></div>
+      <h2 id="snapTitle">Restore a snapshot</h2>
+      <p class="backup-hint">The app quietly keeps a copy of your spots most days. Restoring swaps your current data for the snapshot — a safety copy of right now is taken first, so you can change your mind.</p>
+      <div id="snapList" class="snap-list"></div>
+      <div class="form-actions"><button id="snapClose" class="btn ghost">Close</button></div>
+    </div>
+  </div>
+
+  <!-- ===================== IMPORT CHOICE ===================== -->
+  <div id="importOverlay" class="overlay hidden">
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="impTitle">
+      <div class="sheet-grab"></div>
+      <h2 id="impTitle">Import backup</h2>
+      <p class="backup-hint" id="impSummary"></p>
+      <div class="form-actions" style="flex-direction:column">
+        <button id="impMerge" class="btn primary">➕ Merge into my spots</button>
+        <button id="impReplace" class="btn danger">♻️ Replace everything</button>
+        <button id="impCancel" class="btn ghost">Cancel</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Pick-location banner -->
   <div id="pickBanner" class="hidden">
     <span>Tap the map where the spot is 👇</span>
@@ -520,6 +708,8 @@
   <!-- ===== Leaflet library ===== -->
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
           integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+          crossorigin=""></script>
+  <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"
           crossorigin=""></script>
 
   <script>
@@ -585,8 +775,10 @@
         notes:"NPWS campground on the Cudgegong River in Wollemi National Park near Rylstone. Non-flush toilets, picnic tables, fire rings; bookings required. No dogs (national park)." },
       { name:"BIG4 Nelligen", drive:250, lat:-35.6415, lng:150.1467, dogs:"yes", toilets:"yes", fourwd:"no",
         notes:"BIG4 holiday park at Nelligen on the Clyde River (~10 km north of Batemans Bay). Camping, cabins, full amenities; pet-friendly sites by prior arrangement." },
-      { name:"Fraser Island / Bribie Island (QLD)", drive:780, lat:-25.5000, lng:153.0000, dogs:"no", toilets:"unsure", fourwd:"yes",
-        notes:"Queensland beach camping on K'gari (Fraser Island) — 4WD essential, no sealed roads, dogs prohibited — and Bribie Island Recreation Area (4WD Ocean Beach). Some designated campgrounds have toilets, remote beach sites do not." },
+      { name:"K'gari (Fraser Island) (QLD)", drive:750, lat:-25.4500, lng:153.0500, dogs:"no", toilets:"yes", fourwd:"yes",
+        notes:"World's largest sand island — beach camping via barge from Inskip Point. 4WD essential (no sealed roads); dingo-safe food storage required; dogs prohibited. Designated campgrounds (Central Station, Waddy Point…) have toilets, remote beach zones don't." },
+      { name:"Bribie Island (QLD)", drive:630, lat:-26.9280, lng:153.1870, dogs:"no", toilets:"unsure", fourwd:"yes",
+        notes:"Bribie Island Recreation Area — 4WD beach camping along Ocean Beach north of Woorim (vehicle access permit + camping permit required). Dogs prohibited in the recreation area; limited facilities at the designated camping zones." },
       { name:"Mann River", drive:420, lat:-29.7000, lng:152.3000, dogs:"no", toilets:"yes", fourwd:"unsure",
         notes:"Free NPWS riverside campground in Mann River Nature Reserve off the Gwydir Highway between Glen Innes and Grafton. Non-flush toilets; no bookings; dogs prohibited; unsealed access (4WD advised after rain)." },
       { name:"Swans Crossing", drive:200, lat:-32.2853, lng:151.5707, dogs:"yes", toilets:"yes", fourwd:"unsure",
@@ -722,7 +914,8 @@
       "Honeymoon Bay (Jervis Bay)": { cost:"paid", link:"https://www.defence.gov.au/about/locations-property/beecroft-weapons-range-peninsula" },
       "Dunns Swamp (Ganguddy)": { cost:"paid", link:"https://www.nationalparks.nsw.gov.au/camping-and-accommodation/campgrounds/ganguddy-dunns-swamp-campground" },
       "BIG4 Nelligen": { cost:"paid", link:"https://www.big4.com.au/caravan-parks/nsw/south-coast/nelligen-holiday-park" },
-      "Fraser Island / Bribie Island (QLD)": { cost:"paid", link:"https://parks.qld.gov.au/parks/kgari-fraser/camping" },
+      "K'gari (Fraser Island) (QLD)": { cost:"paid", link:"https://parks.qld.gov.au/parks/kgari-fraser/camping" },
+      "Bribie Island (QLD)": { cost:"paid", link:"https://parks.qld.gov.au/parks/bribie-island-recreation-area/camping" },
       "Mann River": { cost:"free", link:"https://www.nationalparks.nsw.gov.au/camping-and-accommodation/campgrounds/mann-river-campground-and-picnic-area" },
       "Swans Crossing": { cost:"free", link:"https://www.forestrycorporation.com.au/visit/forests/chichester-telegherry" },
       "Macquarie Woods (Oberon)": { cost:"free", link:"https://www.nsw.gov.au/visiting-and-exploring-nsw/locations-and-attractions/macquarie-woods-recreation-area" },
@@ -795,13 +988,29 @@
       return changed;
     }
 
+    // One-time fix: the old combined QLD pin becomes two real spots.
+    // Runs on saved data and on imported backups; keeps status/rating.
+    function migrateSplit(arr){
+      const i = arr.findIndex(s => s && s.name === "Fraser Island / Bribie Island (QLD)");
+      if(i < 0) return false;
+      const old = arr[i];
+      const mk = extra => Object.assign({ id: uid(), status: old.status||'Want to go', rating: old.rating||0 }, extra);
+      arr.splice(i, 1,
+        mk(SEED_SPOTS.find(s => s.name === "K'gari (Fraser Island) (QLD)")),
+        mk(SEED_SPOTS.find(s => s.name === "Bribie Island (QLD)"))
+      );
+      return true;
+    }
+
     function load(){
       try{
         const raw = localStorage.getItem(KEY);
         if(raw){
           const arr = JSON.parse(raw);
           if(Array.isArray(arr)){
-            if(applyInfo(arr)){ try{ localStorage.setItem(KEY, JSON.stringify(arr)); }catch(e){} }
+            const m1 = migrateSplit(arr);
+            const m2 = applyInfo(arr);
+            if(m1 || m2){ try{ localStorage.setItem(KEY, JSON.stringify(arr)); }catch(e){} }
             return arr;
           }
         }
@@ -814,6 +1023,17 @@
     function save(){ try{ localStorage.setItem(KEY, JSON.stringify(spots)); }catch(e){ toast('Could not save — storage may be full.'); } }
 
     let spots = load();
+
+    /* ---------- trips storage ---------- */
+    const TRIPS_KEY = 'campingMap.trips.v1';
+    function loadTrips(){
+      try{
+        const a = JSON.parse(localStorage.getItem(TRIPS_KEY)||'[]');
+        return Array.isArray(a) ? a.filter(t => t && t.spotId && t.start && t.end) : [];
+      }catch(e){ return []; }
+    }
+    function saveTrips(){ try{ localStorage.setItem(TRIPS_KEY, JSON.stringify(trips)); }catch(e){} }
+    let trips = loadTrips();
 
     /* ---------- maths ---------- */
     function haversine(aLat,aLng,bLat,bLng){
@@ -835,6 +1055,42 @@
     function starStr(n){ let o=''; for(let i=1;i<=5;i++) o += (i<=n?'★':'☆'); return o; }
     function byId(id){ return spots.find(s => s.id===id); }
     function esc(t){ return String(t==null?'':t).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+    // 'www.site.com' → 'https://www.site.com' so the link button doesn't open a broken page
+    function normLink(t){ t = String(t||'').trim(); return t && !/^https?:\/\//i.test(t) ? 'https://'+t : t; }
+
+    // today as 'YYYY-MM-DD' in local time (en-CA happens to format dates that way)
+    function isoToday(){ return new Date().toLocaleDateString('en-CA'); }
+    // '2026-08-14'..'2026-08-16' → '14–16 Aug' (year shown only when it isn't this year)
+    function fmtDateRange(a, b){
+      const da = new Date(a+'T12:00'), db = new Date(b+'T12:00');
+      const am = da.toLocaleDateString('en-AU',{month:'short'}), bm = db.toLocaleDateString('en-AU',{month:'short'});
+      const yr = db.getFullYear() !== new Date().getFullYear() ? ' '+db.getFullYear() : '';
+      if(a === b) return da.getDate()+' '+am+yr;
+      if(am === bm && da.getFullYear() === db.getFullYear()) return da.getDate()+'–'+db.getDate()+' '+bm+yr;
+      const ay = da.getFullYear() !== db.getFullYear() ? ' '+da.getFullYear() : '';
+      return da.getDate()+' '+am+ay+' – '+db.getDate()+' '+bm+yr;
+    }
+
+    /* Which figures to show: the user's own typed drive time wins, then the
+       routed (road) time, then the old hand-estimated minutes. null = unknown. */
+    function driveMinOf(s){
+      if(s.driveManual && s.drive > 0) return s.drive;
+      if(isFinite(s.roadMin) && s.roadMin > 0) return s.roadMin;
+      return s.drive > 0 ? s.drive : null;
+    }
+    function roadKmOf(s){ return (isFinite(s.roadKm) && s.roadKm > 0) ? s.roadKm : null; }
+
+    // last time a trip to this spot happened (as 'Mon YYYY'), or '' if never
+    function lastVisitedLabel(spotId){
+      const today = isoToday(); let best = null;
+      trips.forEach(t => {
+        if(t.spotId !== spotId || t.start > today) return;
+        const d = t.end > today ? today : t.end;
+        if(!best || d > best) best = d;
+      });
+      if(!best) return '';
+      return new Date(best+'T12:00').toLocaleDateString('en-AU', { month:'short', year:'numeric' });
+    }
 
     /* =======================================================================
        MAP SET-UP
@@ -878,10 +1134,22 @@
 
     /* ---------- camp markers ---------- */
     const markerById = {};
-    const campLayer = L.layerGroup().addTo(map);
+    // Cluster nearby pins when zoomed out. Falls back to a plain layer if the
+    // plugin didn't load (e.g. very first visit happens to be offline).
+    const campLayer = (L.markerClusterGroup
+      ? L.markerClusterGroup({
+          maxClusterRadius: 46, showCoverageOnHover: false, disableClusteringAtZoom: 11,
+          iconCreateFunction: c => L.divIcon({
+            className: 'camp-cluster',
+            html: '<div class="cluster-bubble">'+c.getChildCount()+'</div>',
+            iconSize: [40,40], iconAnchor: [20,20]
+          })
+        })
+      : L.layerGroup()).addTo(map);
 
     function popupHTML(s){
       const d = distOf(s);
+      const rd = roadKmOf(s), dm = driveMinOf(s);
       const dogTxt = s.dogs==='yes' ? 'Yes' : s.dogs==='no' ? 'No' : 'Unsure';
       const toiletTxt = s.toilets==='yes' ? 'Yes' : s.toilets==='no' ? 'No' : 'Unsure';
       const wdTxt = s.fourwd==='yes' ? 'Needed' : s.fourwd==='no' ? 'Not needed' : 'Unsure';
@@ -900,17 +1168,20 @@
       const linkBtn = s.link
         ? '<button class="cp-link" onclick="CM.link(\''+s.id+'\')">🔗 Website &amp; bookings</button>'
         : '';
+      const lv = lastVisitedLabel(s.id);
       return ''+
         '<div class="cp-name">'+esc(s.name)+'</div>'+
         '<div class="cp-badges">'+badge+costBadge+ratingHTML+'</div>'+
-        '<div class="cp-dist">'+fmtKm(d)+' <small>from home</small></div>'+
-        '<div class="cp-row">🚗 '+fmtDrive(s.drive)+' drive &nbsp;·&nbsp; 🐾 Dogs: '+dogTxt+'</div>'+
+        '<div class="cp-dist">'+fmtKm(rd!=null ? rd : d)+' <small>'+(rd!=null ? 'by road from home' : 'from home (straight line)')+'</small></div>'+
+        '<div class="cp-row">🚗 '+(dm!=null ? fmtDrive(dm)+' drive' : 'Drive time unknown')+' &nbsp;·&nbsp; 🐾 Dogs: '+dogTxt+'</div>'+
         '<div class="cp-row">🚻 Toilets: '+toiletTxt+' &nbsp;·&nbsp; 🚙 4WD: '+wdTxt+'</div>'+
+        (lv ? '<div class="cp-row">🕓 Last trip: '+lv+'</div>' : '')+
         notes+
         '<div class="cp-actions">'+
           linkBtn+
           '<button class="cp-dir" onclick="CM.dir(\''+s.id+'\')">🧭 Directions</button>'+
           '<button class="cp-wx" onclick="CM.wx(\''+s.id+'\')">🌤️ Weather</button>'+
+          '<button class="cp-share" onclick="CM.share(\''+s.id+'\')">📤 Share</button>'+
           '<button class="cp-edit" onclick="CM.edit(\''+s.id+'\')">Edit</button>'+
           '<button class="cp-del" onclick="CM.del(\''+s.id+'\')">Delete</button>'+
         '</div>';
@@ -935,24 +1206,29 @@
        ======================================================================= */
     function switchTab(name){
       document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab===name));
-      document.getElementById('view-map').classList.toggle('active', name==='map');
-      document.getElementById('view-search').classList.toggle('active', name==='search');
+      ['map','search','trips'].forEach(v => document.getElementById('view-'+v).classList.toggle('active', name===v));
       if(name==='map'){ setTimeout(() => map.invalidateSize(), 50); }
+      if(name==='trips'){ renderTrips(); }
     }
     document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
 
     /* =======================================================================
        FILTERS
        ======================================================================= */
-    const filters = { q:'', drive:Infinity, dogs:'any', status:'any', rating:0, toilets:'any', fourwd:'any' };
+    const filters = { q:'', drive:Infinity, dogs:'any', status:'any', rating:0, toilets:'any', fourwd:'any', cost:'any' };
 
     function filtersActive(){
       return filters.q!=='' || filters.drive!==Infinity || filters.dogs!=='any' || filters.status!=='any' ||
-             filters.rating>0 || filters.toilets!=='any' || filters.fourwd!=='any';
+             filters.rating>0 || filters.toilets!=='any' || filters.fourwd!=='any' || filters.cost!=='any';
     }
     function matchSpot(s){
       if(filters.q && !((s.name+' '+(s.notes||'')).toLowerCase().includes(filters.q))) return false;
-      if((s.drive||0) > filters.drive) return false;
+      if(filters.drive!==Infinity){
+        // a spot with NO known drive time can't promise it's 'within X hrs'
+        const dm = driveMinOf(s);
+        if(dm==null || dm > filters.drive) return false;
+      }
+      if(filters.cost!=='any' && s.cost!==filters.cost) return false;
       if(filters.dogs==='yes' && s.dogs!=='yes') return false;       // dogs OK
       if(filters.dogs==='no'  && s.dogs!=='no')  return false;       // dogs forbidden
       if(filters.toilets==='no' && s.toilets!=='no') return false;   // bring toilets (no toilets)
@@ -988,6 +1264,7 @@
     wireChips('filToilets', b => filters.toilets = b.dataset.val);
     wireChips('filFourwd',  b => filters.fourwd  = b.dataset.val);
     wireChips('filStatus',  b => filters.status  = b.dataset.val);
+    wireChips('filCost',    b => filters.cost    = b.dataset.val);
 
     // minimum-rating stars
     function buildStars(container, get, set){
@@ -1012,10 +1289,12 @@
 
     // results-list sort order
     let sortBy = 'dist';
+    // 'nearest' uses road km when we have it, straight line otherwise
+    function effKm(s){ const rd = roadKmOf(s); return rd!=null ? rd : distOf(s); }
     const SORTERS = {
-      dist:   (a,b) => distOf(a)-distOf(b),
-      drive:  (a,b) => (a.drive||0)-(b.drive||0) || distOf(a)-distOf(b),
-      rating: (a,b) => (b.rating||0)-(a.rating||0) || distOf(a)-distOf(b)
+      dist:   (a,b) => effKm(a)-effKm(b),
+      drive:  (a,b) => (driveMinOf(a)||Infinity)-(driveMinOf(b)||Infinity) || effKm(a)-effKm(b),
+      rating: (a,b) => (b.rating||0)-(a.rating||0) || effKm(a)-effKm(b)
     };
     const SORT_LABEL = { dist:'nearest first', drive:'shortest drive first', rating:'best rated first' };
     document.getElementById('sortRow').addEventListener('click', e => {
@@ -1049,6 +1328,8 @@
       if(!list.length){ box.innerHTML = '<div class="empty">No spots match these filters.<br>Try widening them.</div>'; return; }
       box.innerHTML = list.map(s => {
         const d = distOf(s);
+        const rd = roadKmOf(s), dm = driveMinOf(s);
+        const lv = lastVisitedLabel(s.id);
         const badge = s.status==='Been there'
           ? '<span class="rbadge been">Been there</span>'
           : '<span class="rbadge want">Want to go</span>';
@@ -1065,10 +1346,11 @@
             '<div class="rinfo">'+
               '<div class="rname">'+esc(s.name)+'</div>'+
               '<div class="rmeta">'+badge+costB+stars+'</div>'+
-              '<div class="rmeta" style="margin-top:4px">🚗 '+fmtDrive(s.drive)+' · '+dog+'</div>'+
+              '<div class="rmeta" style="margin-top:4px">🚗 '+(dm!=null ? fmtDrive(dm) : 'drive ?')+' · '+dog+'</div>'+
               '<div class="rmeta" style="margin-top:2px">'+toi+' · '+wd+'</div>'+
+              (lv ? '<div class="rmeta" style="margin-top:2px">🕓 Last trip: '+lv+'</div>' : '')+
             '</div>'+
-            '<div class="rdist"><b>'+fmtKm(d)+'</b><span>from home</span></div>'+
+            '<div class="rdist"><b>'+fmtKm(rd!=null ? rd : d)+'</b><span>'+(rd!=null ? 'by road' : 'straight line')+'</span></div>'+
           '</div>';
       }).join('');
     }
@@ -1088,12 +1370,10 @@
     document.getElementById('clearFilters').addEventListener('click', () => {
       filters.q=''; nameInput.value=''; nameClear.classList.add('hidden');
       filters.drive=Infinity; filters.dogs='any'; filters.status='any'; filters.rating=0;
-      filters.toilets='any'; filters.fourwd='any';
+      filters.toilets='any'; filters.fourwd='any'; filters.cost='any';
       document.querySelectorAll('#filDrive button').forEach(b => b.classList.toggle('active', b.dataset.min==='Infinity'));
-      document.querySelectorAll('#filDogs button').forEach(b => b.classList.toggle('active', b.dataset.val==='any'));
-      document.querySelectorAll('#filToilets button').forEach(b => b.classList.toggle('active', b.dataset.val==='any'));
-      document.querySelectorAll('#filFourwd button').forEach(b => b.classList.toggle('active', b.dataset.val==='any'));
-      document.querySelectorAll('#filStatus button').forEach(b => b.classList.toggle('active', b.dataset.val==='any'));
+      ['filDogs','filToilets','filFourwd','filStatus','filCost'].forEach(id =>
+        document.querySelectorAll('#'+id+' button').forEach(b => b.classList.toggle('active', b.dataset.val==='any')));
       drawFilStars();
       applyFilters();
     });
@@ -1131,11 +1411,50 @@
 
     function updateFormDist(){
       const lat = parseFloat($('fLat').value), lng = parseFloat($('fLng').value);
-      if(isFinite(lat) && isFinite(lng)){
-        $('fDist').textContent = '📍 ' + fmtKm(haversine(HOME.lat,HOME.lng,lat,lng)) + ' from home (straight line)';
+      const el = $('fDist');
+      if(!(isFinite(lat) && isFinite(lng))){ el.textContent = ''; return; }
+      const straight = fmtKm(haversine(HOME.lat,HOME.lng,lat,lng));
+      if(form.routeKm && form.routeLat === lat && form.routeLng === lng){
+        el.innerHTML = '🚗 ' + fmtKm(form.routeKm) + ' by road · about ' + fmtDrive(form.routeMin) + ' drive' +
+                       '<small>📏 ' + straight + ' straight line</small>';
       }else{
-        $('fDist').textContent = '';
+        el.innerHTML = '📏 ' + straight + ' from home (straight line)';
       }
+    }
+
+    /* ---- road route for the coords currently in the form (free OSRM demo) ---- */
+    const OSRM = 'https://router.project-osrm.org';
+    let routeSeq = 0, routeT = null;
+    function fetchFormRoute(){
+      const lat = parseFloat($('fLat').value), lng = parseFloat($('fLng').value);
+      if(!(isFinite(lat) && isFinite(lng))) return;
+      const seq = ++routeSeq;
+      fetch(OSRM+'/route/v1/driving/'+HOME.lng+','+HOME.lat+';'+lng+','+lat+'?overview=false')
+        .then(r => r.json())
+        .then(j => {
+          if(seq !== routeSeq) return;                 // coords changed since — stale
+          if(j.code !== 'Ok' || !j.routes || !j.routes[0]) return;
+          form.routeKm  = Math.round(j.routes[0].distance/100)/10;
+          form.routeMin = Math.max(1, Math.round(j.routes[0].duration/60));
+          form.routeLat = lat; form.routeLng = lng;
+          // auto-fill the drive boxes unless a time was typed in by hand
+          if(!form.driveTouched){ setDriveBoxes(form.routeMin); }
+          updateFormDist();
+        })
+        .catch(() => {});                              // offline — straight line still shows
+    }
+    function queueFormRoute(){ clearTimeout(routeT); routeT = setTimeout(fetchFormRoute, 700); }
+    // set both coord boxes at once (map tap, search result, my-location, long-press)
+    function setFormCoords(lat, lng){
+      $('fLat').value = (+lat).toFixed(5);
+      $('fLng').value = (+lng).toFixed(5);
+      updateFormDist();
+      fetchFormRoute();
+    }
+    // pasting 'lat, lng' into the latitude box splits it across both boxes
+    function trySplitLatLng(){
+      const m = String($('fLat').value).match(/^\s*(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)\s*$/);
+      if(m){ $('fLat').value = m[1]; $('fLng').value = m[2]; }
     }
     // split total minutes into the two form boxes (hours / minutes)
     function setDriveBoxes(totalMins){
@@ -1149,8 +1468,11 @@
       const total = (isFinite(h)&&h>=0?h:0)*60 + (isFinite(m)&&m>=0?m:0);
       return total;
     }
-    $('fLat').addEventListener('input', updateFormDist);
-    $('fLng').addEventListener('input', updateFormDist);
+    $('fLat').addEventListener('input', () => { trySplitLatLng(); updateFormDist(); queueFormRoute(); });
+    $('fLng').addEventListener('input', () => { updateFormDist(); queueFormRoute(); });
+    // typing a drive time by hand stops the auto-fill overwriting it
+    $('fDriveH').addEventListener('input', () => form.driveTouched = true);
+    $('fDriveM').addEventListener('input', () => form.driveTouched = true);
 
     function openForm(spot){
       editingId = spot ? spot.id : null;
@@ -1177,6 +1499,19 @@
       setSeg('fFourwd', form.fourwd);
       setSeg('fCost', form.cost);
       drawFormStars();
+
+      // fresh route state for this form session
+      routeSeq++;
+      form.routeKm = null; form.routeMin = null; form.routeLat = null; form.routeLng = null;
+      form.driveTouched = spot ? !!spot.driveManual : false;
+      $('fGeoQ').value = '';
+      $('fGeoRes').classList.add('hidden'); $('fGeoRes').innerHTML = '';
+      if(spot && spot.roadLat === spot.lat && spot.roadLng === spot.lng && isFinite(spot.roadKm)){
+        form.routeKm = spot.roadKm; form.routeMin = spot.roadMin;
+        form.routeLat = spot.lat; form.routeLng = spot.lng;
+      }else if(spot){
+        fetchFormRoute();
+      }
       updateFormDist();
 
       $('formOverlay').classList.remove('hidden');
@@ -1187,6 +1522,7 @@
 
     function closeForm(){
       $('formOverlay').classList.add('hidden');
+      routeSeq++;                                  // ignore any route fetch still in flight
       editingId = null; pickMode = false; formDraft = null;
       $('pickBanner').classList.add('hidden');
       document.body.classList.remove('picking');
@@ -1267,14 +1603,70 @@
       $('pickBanner').classList.add('hidden');
       document.body.classList.remove('picking');
       const { lat, lng } = e.latlng;
-      $('fLat').value = lat.toFixed(5);
-      $('fLng').value = lng.toFixed(5);
       if(draftMarker) map.removeLayer(draftMarker);
       draftMarker = L.marker([lat,lng], { icon:campIcon(form.status), opacity:0.85 }).addTo(map);
       if(formDraft){ $('fName').value=formDraft.name; $('fDriveH').value=formDraft.driveH; $('fDriveM').value=formDraft.driveM; $('fNotes').value=formDraft.notes; }
-      updateFormDist();
+      setFormCoords(lat, lng);
       $('formOverlay').classList.remove('hidden');
     });
+
+    // Long-press (or right-click) anywhere on the map → start adding a spot there
+    map.on('contextmenu', e => {
+      if(pickMode || !$('formOverlay').classList.contains('hidden')) return;
+      openForm(null);
+      if(draftMarker) map.removeLayer(draftMarker);
+      draftMarker = L.marker([e.latlng.lat, e.latlng.lng], { icon:campIcon(form.status), opacity:0.85 }).addTo(map);
+      setFormCoords(e.latlng.lat, e.latlng.lng);
+      toast('Adding a spot here — fill in the details.');
+    });
+
+    /* ---- 'My location' inside the form ---- */
+    $('hereBtn').addEventListener('click', () => {
+      if(!('geolocation' in navigator)){ toast('Location is not supported on this device.'); return; }
+      const b = $('hereBtn');
+      b.disabled = true; b.textContent = '📍 Finding…';
+      navigator.geolocation.getCurrentPosition(pos => {
+        b.disabled = false; b.textContent = '📍 My location';
+        setFormCoords(pos.coords.latitude, pos.coords.longitude);
+      }, err => {
+        b.disabled = false; b.textContent = '📍 My location';
+        toast(err.code===1
+          ? 'Location permission was denied — allow it in your browser settings.'
+          : 'Could not get your location right now.');
+      }, { enableHighAccuracy:true, timeout:10000, maximumAge:30000 });
+    });
+
+    /* ---- place-name search (free OpenStreetMap geocoder, AU results) ---- */
+    function shortPlace(dn){
+      const parts = String(dn).split(', ').filter(p => p && p !== 'Australia');
+      if(parts.length <= 3) return parts.join(', ');
+      return parts[0]+', '+parts[1]+', '+parts[parts.length-1];
+    }
+    function geoSearch(){
+      const q = $('fGeoQ').value.trim(); if(!q) return;
+      const res = $('fGeoRes');
+      res.classList.remove('hidden');
+      res.innerHTML = '<div class="geo-hint">Searching…</div>';
+      fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&countrycodes=au&q='+encodeURIComponent(q))
+        .then(r => r.json())
+        .then(list => {
+          if(!Array.isArray(list) || !list.length){
+            res.innerHTML = '<div class="geo-hint">Nothing found — try adding the state, e.g. “Wingello NSW”.</div>';
+            return;
+          }
+          res.innerHTML = list.map((p,i) => '<button type="button" data-i="'+i+'">📍 '+esc(shortPlace(p.display_name))+'</button>').join('');
+          res.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+            const p = list[+b.dataset.i];
+            setFormCoords(+p.lat, +p.lon);
+            if(!$('fName').value.trim()) $('fName').value = String(p.display_name).split(',')[0];
+            res.classList.add('hidden'); res.innerHTML = '';
+            toast('Pin set from search — check it looks right.');
+          }));
+        })
+        .catch(() => { res.innerHTML = '<div class="geo-hint">Search needs an internet connection.</div>'; });
+    }
+    $('fGeoGo').addEventListener('click', geoSearch);
+    $('fGeoQ').addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); geoSearch(); } });
 
     // ----- save -----
     $('saveBtn').addEventListener('click', () => {
@@ -1291,8 +1683,21 @@
         toilets: form.toilets, fourwd: form.fourwd, cost: form.cost,
         drive,
         lat, lng, notes: $('fNotes').value.trim(),
-        link: $('fLink').value.trim()
+        link: normLink($('fLink').value)
       };
+      // keep the routed road figures if we already fetched them for these exact coords
+      if(form.routeKm && form.routeLat === lat && form.routeLng === lng){
+        data.roadKm = form.routeKm; data.roadMin = form.routeMin;
+        data.roadLat = lat; data.roadLng = lng;
+      }else if(editingId){
+        const old = byId(editingId);
+        if(old && old.roadLat === lat && old.roadLng === lng){
+          data.roadKm = old.roadKm; data.roadMin = old.roadMin;
+          data.roadLat = old.roadLat; data.roadLng = old.roadLng;
+        }
+      }
+      // a typed drive time that doesn't match the routed one counts as manual
+      data.driveManual = drive > 0 && drive !== form.routeMin;
       if(editingId){
         const i = spots.findIndex(s => s.id===editingId);
         if(i>=0) spots[i] = data;
@@ -1304,6 +1709,7 @@
       const wasEditing = editingId !== null;   // closeForm() clears editingId, so remember it first
       closeForm();
       renderMarkers();
+      refreshRoadData();                       // fills in road figures if we couldn't in the form
       toast(wasEditing ? 'Saved' : 'Spot saved');
       map.setView([data.lat, data.lng], Math.max(map.getZoom(), 11));
       const m = markerById[id]; if(m) setTimeout(() => m.openPopup(), 150);
@@ -1351,6 +1757,19 @@
       link(id){
         const s = byId(id);
         if(s && s.link) window.open(s.link, '_blank');
+      },
+      share(id){
+        const s = byId(id); if(!s) return;
+        const maps = 'https://maps.google.com/?q='+s.lat+','+s.lng;
+        let text = s.name+'\n📍 '+maps;
+        if(s.link) text += '\n🔗 '+s.link;
+        if(navigator.share){
+          navigator.share({ title:s.name, text }).catch(() => {});
+        }else if(navigator.clipboard && navigator.clipboard.writeText){
+          navigator.clipboard.writeText(text).then(() => toast('Copied — paste it anywhere.'), () => toast('Could not copy.'));
+        }else{
+          toast('Sharing is not supported here.');
+        }
       }
     };
 
@@ -1418,26 +1837,39 @@
       return '🌡️';
     }
 
+    function wxUrl(s){
+      return 'https://api.open-meteo.com/v1/forecast?latitude='+s.lat+'&longitude='+s.lng+
+        '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,windspeed_10m_max'+
+        '&timezone=auto&forecast_days=7';
+    }
     function openWeather(s){
       $('wxTitle').textContent = s.name;
-      $('wxSub').textContent = '7-day forecast';
+      $('wxSub').textContent = '7-day forecast · 💧 rain chance · 💨 wind km/h';
       $('wxBody').innerHTML = '<div class="empty">Loading forecast…</div>';
       $('wxOverlay').classList.remove('hidden');
-      const url = 'https://api.open-meteo.com/v1/forecast?latitude='+s.lat+'&longitude='+s.lng+
-        '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max'+
-        '&timezone=auto&forecast_days=7';
-      fetch(url)
+      fetch(wxUrl(s))
         .then(r => { if(!r.ok) throw new Error('bad response'); return r.json(); })
         .then(j => {
           const d = j.daily;
+          // pick the most camp-friendly day: dry, calm, mild
+          let best = -1, bestScore = Infinity;
+          d.time.forEach((t, i) => {
+            const rain = d.precipitation_probability_max[i];
+            const wind = d.windspeed_10m_max[i] || 0;
+            const mid = (d.temperature_2m_max[i] + d.temperature_2m_min[i]) / 2;
+            const score = (rain==null ? 50 : rain) + Math.max(0, wind-25)*2 + Math.abs(mid-21)*3;
+            if(score < bestScore){ bestScore = score; best = i; }
+          });
           $('wxBody').innerHTML = d.time.map((t, i) => {
             const day = i===0 ? 'Today'
               : new Date(t+'T12:00').toLocaleDateString('en-AU', { weekday:'short', day:'numeric', month:'short' });
             const rain = d.precipitation_probability_max[i];
-            return '<div class="wx-row">'+
-              '<span class="wx-day">'+day+'</span>'+
+            const wind = d.windspeed_10m_max[i];
+            return '<div class="wx-row'+(i===best ? ' best' : '')+'">'+
+              '<span class="wx-day">'+day+(i===best ? '<span class="wx-best-chip">best day</span>' : '')+'</span>'+
               '<span class="wx-ico">'+wmoEmoji(d.weather_code[i])+'</span>'+
               '<span class="wx-rain">'+(rain!=null ? '💧'+rain+'%' : '')+'</span>'+
+              '<span class="wx-wind">'+(wind!=null ? '💨'+Math.round(wind) : '')+'</span>'+
               '<span class="wx-temp">'+Math.round(d.temperature_2m_max[i])+'° <small>/ '+Math.round(d.temperature_2m_min[i])+'°</small></span>'+
             '</div>';
           }).join('');
@@ -1455,7 +1887,8 @@
     $('exportBtn').addEventListener('click', () => {
       const d = new Date();
       const stamp = d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
-      const blob = new Blob([JSON.stringify(spots, null, 2)], { type:'application/json' });
+      const payload = { app:'camping-map', exported:d.toISOString(), spots, trips };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type:'application/json' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
       a.download = 'camping-spots-'+stamp+'.json';
@@ -1463,9 +1896,12 @@
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      try{ localStorage.setItem('cm.lastExport', String(Date.now())); }catch(err){}
+      $('nudge').classList.add('hidden');
       toast('Backup saved ('+spots.length+' spots)');
     });
 
+    let pendingImport = null;
     $('importBtn').addEventListener('click', () => $('importFile').click());
     $('importFile').addEventListener('change', e => {
       const file = e.target.files[0];
@@ -1473,35 +1909,103 @@
       if(!file) return;
       const reader = new FileReader();
       reader.onload = () => {
-        let arr;
-        try{ arr = JSON.parse(reader.result); }catch(err){ toast('That file is not a valid backup.'); return; }
-        if(!Array.isArray(arr)){ toast('That file is not a valid backup.'); return; }
+        let parsed;
+        try{ parsed = JSON.parse(reader.result); }catch(err){ toast('That file is not a valid backup.'); return; }
+        // old backups were a bare array; new ones are { spots, trips }
+        const rawSpots = Array.isArray(parsed) ? parsed
+          : (parsed && Array.isArray(parsed.spots)) ? parsed.spots : null;
+        const rawTrips = (!Array.isArray(parsed) && parsed && Array.isArray(parsed.trips)) ? parsed.trips : null;
+        if(!rawSpots){ toast('That file is not a valid backup.'); return; }
         // keep only entries that look like real spots, and fill in safe defaults
-        const clean = arr
+        const clean = rawSpots
           .filter(s => s && typeof s.name==='string' && s.name.trim() && isFinite(+s.lat) && isFinite(+s.lng))
-          .map(s => ({
-            id: (typeof s.id==='string' && s.id) ? s.id : uid(),
-            name: s.name.trim(),
-            status: s.status==='Been there' ? 'Been there' : 'Want to go',
-            dogs:    ['yes','no','unsure'].indexOf(s.dogs)    >= 0 ? s.dogs    : 'unsure',
-            toilets: ['yes','no','unsure'].indexOf(s.toilets) >= 0 ? s.toilets : 'unsure',
-            fourwd:  ['yes','no','unsure'].indexOf(s.fourwd)  >= 0 ? s.fourwd  : 'unsure',
-            cost:    ['free','paid','unsure'].indexOf(s.cost) >= 0 ? s.cost    : 'unsure',
-            link: typeof s.link==='string' ? s.link : '',
-            rating: Math.min(5, Math.max(0, parseInt(s.rating,10)||0)),
-            drive: Math.max(0, Math.round(+s.drive)||0),
-            lat:+s.lat, lng:+s.lng,
-            notes: typeof s.notes==='string' ? s.notes : ''
-          }));
+          .map(s => {
+            const o = {
+              id: (typeof s.id==='string' && s.id) ? s.id : uid(),
+              name: s.name.trim(),
+              status: s.status==='Been there' ? 'Been there' : 'Want to go',
+              dogs:    ['yes','no','unsure'].indexOf(s.dogs)    >= 0 ? s.dogs    : 'unsure',
+              toilets: ['yes','no','unsure'].indexOf(s.toilets) >= 0 ? s.toilets : 'unsure',
+              fourwd:  ['yes','no','unsure'].indexOf(s.fourwd)  >= 0 ? s.fourwd  : 'unsure',
+              cost:    ['free','paid','unsure'].indexOf(s.cost) >= 0 ? s.cost    : 'unsure',
+              link: typeof s.link==='string' ? normLink(s.link) : '',
+              rating: Math.min(5, Math.max(0, parseInt(s.rating,10)||0)),
+              drive: Math.max(0, Math.round(+s.drive)||0),
+              lat:+s.lat, lng:+s.lng,
+              notes: typeof s.notes==='string' ? s.notes : ''
+            };
+            // carry the cached road figures through, so we don't refetch them all
+            if(isFinite(+s.roadMin) && isFinite(+s.roadKm)){
+              o.roadMin = +s.roadMin; o.roadKm = +s.roadKm;
+              o.roadLat = +s.roadLat; o.roadLng = +s.roadLng;
+            }
+            if(s.driveManual === true) o.driveManual = true;
+            return o;
+          });
+        migrateSplit(clean);
         if(!clean.length){ toast('No camping spots found in that file.'); return; }
-        if(!confirm('Replace your current '+spots.length+' spots with the '+clean.length+' from this backup?')) return;
-        spots = clean;
-        save();
-        renderMarkers();
-        toast('Imported '+clean.length+' spots');
+        const cleanTrips = rawTrips ? rawTrips
+          .filter(t => t && typeof t.spotId==='string' && /^\d{4}-\d{2}-\d{2}$/.test(t.start||'') && /^\d{4}-\d{2}-\d{2}$/.test(t.end||''))
+          .map(t => ({
+            id: (typeof t.id==='string' && t.id) ? t.id : uid(),
+            spotId: t.spotId, start: t.start, end: t.end,
+            notes: typeof t.notes==='string' ? t.notes : ''
+          })) : null;
+        pendingImport = { spots: clean, trips: cleanTrips };
+        $('impSummary').textContent = 'The file has '+clean.length+' spots'+
+          (cleanTrips ? ' and '+cleanTrips.length+' trips' : '')+'; you currently have '+spots.length+' spots. '+
+          'Merge keeps yours and adds/updates from the file. Replace throws yours away first. '+
+          'Either way a snapshot of right now is kept, just in case.';
+        $('importOverlay').classList.remove('hidden');
       };
       reader.onerror = () => toast('Could not read that file.');
       reader.readAsText(file);
+    });
+
+    // merge: match by id first, then by name — the file's version wins
+    function mergeImport(cleanSpots, cleanTrips){
+      const idMap = {}, nameMap = {};
+      spots.forEach(s => { idMap[s.id] = s; nameMap[s.name.trim().toLowerCase()] = s; });
+      let added = 0, updated = 0;
+      cleanSpots.forEach(n => {
+        const ex = idMap[n.id] || nameMap[n.name.trim().toLowerCase()];
+        if(ex){ n.id = ex.id; spots[spots.indexOf(ex)] = n; updated++; }
+        else{ spots.push(n); added++; }
+      });
+      if(cleanTrips){
+        const tMap = {}; trips.forEach(t => tMap[t.id] = t);
+        cleanTrips.forEach(nt => {
+          const ex = tMap[nt.id];
+          if(ex){ trips[trips.indexOf(ex)] = nt; } else { trips.push(nt); }
+        });
+      }
+      return { added, updated };
+    }
+    function finishImport(msg){
+      applyInfo(spots);
+      save(); saveTrips();
+      renderMarkers(); renderTrips();
+      $('importOverlay').classList.add('hidden');
+      pendingImport = null;
+      toast(msg);
+      refreshRoadData();
+    }
+    $('impMerge').addEventListener('click', () => {
+      if(!pendingImport) return;
+      takeSnapshot('before import');
+      const r = mergeImport(pendingImport.spots, pendingImport.trips);
+      finishImport('Merged — '+r.added+' added, '+r.updated+' updated');
+    });
+    $('impReplace').addEventListener('click', () => {
+      if(!pendingImport) return;
+      takeSnapshot('before import');
+      spots = pendingImport.spots;
+      if(pendingImport.trips) trips = pendingImport.trips;
+      finishImport('Imported '+spots.length+' spots');
+    });
+    $('impCancel').addEventListener('click', () => { pendingImport = null; $('importOverlay').classList.add('hidden'); });
+    $('importOverlay').addEventListener('click', e => {
+      if(e.target === $('importOverlay')){ pendingImport = null; $('importOverlay').classList.add('hidden'); }
     });
 
     /* ---------- toast ---------- */
@@ -1520,6 +2024,281 @@
       clearTimeout(toastT);
       toastT = setTimeout(() => { t.classList.remove('show','has-undo'); undoData = null; }, 6000);
     }
+
+    /* =======================================================================
+       ROAD FIGURES FOR EVERY SPOT — one batched request to the free OSRM
+       demo server covers each spot that's new or has moved; results are
+       cached on the spot itself, so this almost never has to run again.
+       ======================================================================= */
+    function needsRoad(s){ return s.roadLat !== s.lat || s.roadLng !== s.lng; }
+    let roadBusy = false;
+    function refreshRoadData(){
+      if(roadBusy || navigator.onLine === false) return;
+      const need = spots.filter(needsRoad);
+      if(!need.length) return;
+      roadBusy = true;
+      // demo server allows ~100 locations per request — chunk well under that
+      const chunks = [];
+      for(let i = 0; i < need.length; i += 80) chunks.push(need.slice(i, i+80));
+      Promise.all(chunks.map(chunk => {
+        const coords = [[HOME.lng,HOME.lat]].concat(chunk.map(s => [s.lng, s.lat]))
+          .map(p => p[0].toFixed(5)+','+p[1].toFixed(5)).join(';');
+        return fetch(OSRM+'/table/v1/driving/'+coords+'?sources=0&annotations=duration,distance')
+          .then(r => { if(!r.ok) throw new Error('osrm '+r.status); return r.json(); })
+          .then(j => {
+            if(j.code !== 'Ok' || !j.durations) throw new Error('osrm bad');
+            chunk.forEach((s, idx) => {
+              s.roadLat = s.lat; s.roadLng = s.lng;   // mark as done, even if unroutable
+              const dur = j.durations[0][idx+1];
+              const dist = j.distances ? j.distances[0][idx+1] : null;
+              if(dur != null && dur > 0) s.roadMin = Math.max(1, Math.round(dur/60)); else delete s.roadMin;
+              if(dist != null && dist > 0) s.roadKm = Math.round(dist/100)/10; else delete s.roadKm;
+            });
+          });
+      })).then(() => {
+        save();
+        renderMarkers();
+        if(ringsLayer) setRings(true);          // rings are calibrated from road data
+      }).catch(() => {})                        // offline / rate-limited — try again next open
+        .finally(() => { roadBusy = false; });
+    }
+
+    /* =======================================================================
+       DRIVE-TIME RINGS — rough 1/2/3-hour bands around home. The radius is
+       calibrated from the spots' own road times (median straight-line km per
+       driving minute), so the bands reflect how the roads really run.
+       ======================================================================= */
+    let ringsLayer = null;
+    function kmPerMin(){
+      const samples = spots
+        .filter(s => isFinite(s.roadMin) && s.roadMin >= 30)
+        .map(s => distOf(s) / s.roadMin)
+        .sort((a,b) => a-b);
+      if(!samples.length) return 0.9;                    // sensible guess until routed
+      return samples[Math.floor(samples.length/2)];      // median
+    }
+    function buildRings(){
+      const layer = L.layerGroup();
+      const rate = kmPerMin();
+      [[180,'3 hr'],[120,'2 hr'],[60,'1 hr']].forEach(pair => {
+        const rKm = rate * pair[0];
+        L.circle([HOME.lat, HOME.lng], {
+          radius: rKm*1000, color:'#2e7d32', weight:1.5, dashArray:'6 6',
+          fillColor:'#2e7d32', fillOpacity:.05, interactive:false
+        }).addTo(layer);
+        L.marker([HOME.lat + rKm/110.574, HOME.lng], {   // ~km per degree of latitude
+          icon: L.divIcon({ className:'ring-label', html:'<span>~'+pair[1]+' drive</span>', iconSize:[74,20], iconAnchor:[37,10] }),
+          interactive:false
+        }).addTo(layer);
+      });
+      return layer;
+    }
+    function setRings(on){
+      $('ringsBtn').classList.toggle('on', on);
+      if(ringsLayer){ map.removeLayer(ringsLayer); ringsLayer = null; }
+      if(on) ringsLayer = buildRings().addTo(map);
+      try{ localStorage.setItem('cm.rings', on ? '1' : '0'); }catch(e){}
+    }
+    $('ringsBtn').addEventListener('click', () => setRings(!$('ringsBtn').classList.contains('on')));
+
+    /* =======================================================================
+       TRIPS — plan a trip to a spot, watch the countdown, keep the history.
+       ======================================================================= */
+    let editingTripId = null;
+    const tripWxCache = {};    // per-spot forecast cache (one session)
+
+    function openTripForm(trip){
+      editingTripId = trip ? trip.id : null;
+      $('tripTitle').textContent = trip ? 'Edit trip' : 'Plan a trip';
+      $('tDelete').classList.toggle('hidden', !trip);
+      const sorted = spots.slice().sort((a,b) => a.name.localeCompare(b.name));
+      const sel = trip ? trip.spotId : '';
+      $('tSpot').innerHTML = (trip ? '' : '<option value="" disabled selected>Pick a spot…</option>') +
+        sorted.map(s => '<option value="'+s.id+'"'+(s.id===sel?' selected':'')+'>'+esc(s.name)+'</option>').join('');
+      $('tStart').value = trip ? trip.start : isoToday();
+      $('tEnd').value = trip ? trip.end : '';
+      $('tNotes').value = trip ? (trip.notes||'') : '';
+      $('tripOverlay').classList.remove('hidden');
+    }
+    function closeTripForm(){ $('tripOverlay').classList.add('hidden'); editingTripId = null; }
+
+    $('tripAddBtn').addEventListener('click', () => {
+      if(!spots.length){ toast('Add a camping spot first.'); return; }
+      openTripForm(null);
+    });
+    $('tCancel').addEventListener('click', closeTripForm);
+    $('tripOverlay').addEventListener('click', e => { if(e.target === $('tripOverlay')) closeTripForm(); });
+
+    $('tSave').addEventListener('click', () => {
+      const spotId = $('tSpot').value, start = $('tStart').value;
+      let end = $('tEnd').value;
+      if(!spotId || !byId(spotId)){ toast('Pick a spot for the trip.'); return; }
+      if(!start){ toast('Pick an arrival date.'); return; }
+      if(!end || end < start) end = start;
+      const t = { id: editingTripId || uid(), spotId, start, end, notes: $('tNotes').value.trim() };
+      const i = trips.findIndex(x => x.id === t.id);
+      if(i >= 0) trips[i] = t; else trips.push(t);
+      saveTrips(); closeTripForm(); renderTrips();
+      renderMarkers();               // 'last trip' labels may have changed
+      toast('Trip saved');
+    });
+    $('tDelete').addEventListener('click', () => {
+      if(!editingTripId) return;
+      trips = trips.filter(t => t.id !== editingTripId);
+      saveTrips(); closeTripForm(); renderTrips(); renderMarkers();
+      toast('Trip deleted');
+    });
+
+    function tripCountdown(t, today){
+      if(t.start <= today && t.end >= today) return { label:'⛺ Away now!', now:true };
+      const days = Math.round((new Date(t.start+'T12:00') - new Date(today+'T12:00')) / 86400000);
+      if(days === 0) return { label:'Leaving today!', now:true };
+      if(days === 1) return { label:'Tomorrow!', now:true };
+      return { label:'In '+days+' days', now:false };
+    }
+    function nightsLabel(t){
+      const n = Math.round((new Date(t.end+'T12:00') - new Date(t.start+'T12:00')) / 86400000);
+      return n <= 0 ? 'day trip' : n + (n === 1 ? ' night' : ' nights');
+    }
+
+    function renderTrips(){
+      const body = $('tripsBody');
+      const today = isoToday();
+      const upcoming = trips.filter(t => t.end >= today).sort((a,b) => a.start < b.start ? -1 : 1);
+      const past = trips.filter(t => t.end < today).sort((a,b) => a.start > b.start ? -1 : 1);
+      if(!trips.length){
+        body.innerHTML = '<div class="empty">No trips yet.<br>Tap <b>＋ Plan a trip</b> to put the next one on a countdown — finished trips build up a history here.</div>';
+        return;
+      }
+      let h = '';
+      if(upcoming.length){
+        h += '<div class="trip-sec">Coming up</div><div class="trips-list">';
+        h += upcoming.map(t => {
+          const s = byId(t.spotId);
+          const cd = tripCountdown(t, today);
+          const daysAway = Math.round((new Date(t.start+'T12:00') - new Date(today+'T12:00')) / 86400000);
+          const showWx = s && daysAway <= 7;   // forecast only reaches ~a week out
+          return '<div class="tcard" data-id="'+t.id+'">'+
+            '<div class="tname">'+esc(s ? s.name : '(deleted spot)')+'</div>'+
+            '<div class="twhen">'+fmtDateRange(t.start, t.end)+' · '+nightsLabel(t)+'</div>'+
+            (t.notes ? '<div class="tnotes">'+esc(t.notes)+'</div>' : '')+
+            '<span class="tcount'+(cd.now ? ' now' : '')+'">'+cd.label+'</span>'+
+            (showWx ? '<div class="twx" id="twx-'+t.id+'"></div>' : '')+
+          '</div>';
+        }).join('');
+        h += '</div>';
+      }
+      if(past.length){
+        h += '<div class="trip-sec">Past trips</div><div class="trips-list">';
+        h += past.map(t => {
+          const s = byId(t.spotId);
+          return '<div class="tcard past" data-id="'+t.id+'">'+
+            '<div class="tname">'+esc(s ? s.name : '(deleted spot)')+'</div>'+
+            '<div class="twhen">'+fmtDateRange(t.start, t.end)+' · '+nightsLabel(t)+'</div>'+
+            (t.notes ? '<div class="tnotes">'+esc(t.notes)+'</div>' : '')+
+          '</div>';
+        }).join('');
+        h += '</div>';
+      }
+      h += '<div style="height:24px"></div>';
+      body.innerHTML = h;
+      upcoming.forEach(t => {
+        const el = document.getElementById('twx-'+t.id);
+        const s = byId(t.spotId);
+        if(el && s) fillTripWeather(el, t, s);
+      });
+    }
+
+    // small per-day weather strip on a trip card (only for the trip's own days)
+    function fillTripWeather(el, t, s){
+      const key = s.lat.toFixed(3)+','+s.lng.toFixed(3);
+      const done = d => {
+        if(!d) return;
+        const days = d.time.map((day,i) => ({day, i})).filter(x => x.day >= t.start && x.day <= t.end);
+        if(!days.length) return;
+        el.innerHTML = days.map(x => {
+          const dt = new Date(x.day+'T12:00');
+          const rain = d.precipitation_probability_max[x.i];
+          return '<span class="twx-day"><span class="e">'+wmoEmoji(d.weather_code[x.i])+'</span>'+
+            dt.toLocaleDateString('en-AU',{weekday:'short'})+' '+Math.round(d.temperature_2m_max[x.i])+'°'+
+            (rain >= 40 ? '<br>💧'+rain+'%' : '')+'</span>';
+        }).join('');
+      };
+      if(tripWxCache[key]){ done(tripWxCache[key]); return; }
+      fetch(wxUrl(s)).then(r => r.json()).then(j => { tripWxCache[key] = j.daily; done(j.daily); }).catch(() => {});
+    }
+
+    // tap a trip card → edit it
+    $('tripsBody').addEventListener('click', e => {
+      const card = e.target.closest('.tcard'); if(!card) return;
+      const t = trips.find(x => x.id === card.dataset.id);
+      if(t) openTripForm(t);
+    });
+
+    /* =======================================================================
+       AUTO-SNAPSHOTS — a quiet daily copy of everything, kept on this device
+       (max 8), so a bad import or accidental delete is never fatal.
+       ======================================================================= */
+    const SNAP_KEY = 'campingMap.snap.v1';
+    function loadSnaps(){
+      try{ const a = JSON.parse(localStorage.getItem(SNAP_KEY)||'[]'); return Array.isArray(a) ? a : []; }
+      catch(e){ return []; }
+    }
+    function takeSnapshot(reason){
+      let snaps = loadSnaps();
+      const today = isoToday();
+      if(reason === 'daily' && snaps[0] && snaps[0].date === today) return;   // one a day is plenty
+      snaps.unshift({ date: today, reason, spots: JSON.parse(JSON.stringify(spots)), trips: JSON.parse(JSON.stringify(trips)) });
+      snaps = snaps.slice(0, 8);
+      try{ localStorage.setItem(SNAP_KEY, JSON.stringify(snaps)); }
+      catch(e){ // storage squeeze — keep fewer and try once more
+        try{ localStorage.setItem(SNAP_KEY, JSON.stringify(snaps.slice(0, 3))); }catch(e2){}
+      }
+    }
+    function openSnapPicker(){
+      const snaps = loadSnaps();
+      const list = $('snapList');
+      list.innerHTML = snaps.length
+        ? snaps.map((sn, i) =>
+            '<button type="button" data-i="'+i+'"><span>'+
+            new Date(sn.date+'T12:00').toLocaleDateString('en-AU',{weekday:'short', day:'numeric', month:'short'})+
+            (sn.reason !== 'daily' ? ' · '+sn.reason : '')+
+            '</span><b>'+sn.spots.length+' spots'+(sn.trips && sn.trips.length ? ' · '+sn.trips.length+' trips' : '')+'</b></button>'
+          ).join('')
+        : '<div class="empty">No snapshots yet — one is saved automatically each day you open the app.</div>';
+      list.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+        const sn = loadSnaps()[+b.dataset.i]; if(!sn) return;
+        if(!confirm('Go back to the snapshot from '+new Date(sn.date+'T12:00').toLocaleDateString('en-AU',{day:'numeric',month:'short'})+' ('+sn.spots.length+' spots)? Your current data is snapshotted first, so you can change your mind.')) return;
+        takeSnapshot('before restore');
+        spots = sn.spots; trips = sn.trips || [];
+        applyInfo(spots);
+        save(); saveTrips();
+        renderMarkers(); renderTrips();
+        $('snapOverlay').classList.add('hidden');
+        toast('Snapshot restored ('+spots.length+' spots)');
+      }));
+      $('snapOverlay').classList.remove('hidden');
+    }
+    $('restoreBtn').addEventListener('click', openSnapPicker);
+    $('snapClose').addEventListener('click', () => $('snapOverlay').classList.add('hidden'));
+    $('snapOverlay').addEventListener('click', e => { if(e.target === $('snapOverlay')) $('snapOverlay').classList.add('hidden'); });
+
+    /* Gentle 'export a backup' reminder every ~4 weeks */
+    (function(){
+      const now = Date.now(), FOUR_WEEKS = 28*24*60*60*1000;
+      let first = +localStorage.getItem('cm.firstRun') || 0;
+      if(!first){ first = now; try{ localStorage.setItem('cm.firstRun', String(now)); }catch(e){} }
+      const lastExport = +localStorage.getItem('cm.lastExport') || first;
+      const snooze = +localStorage.getItem('cm.nudgeSnooze') || 0;
+      if(now - lastExport > FOUR_WEEKS && now - snooze > FOUR_WEEKS){
+        $('nudge').classList.remove('hidden');
+      }
+      $('nudgeGo').addEventListener('click', () => $('exportBtn').click());
+      $('nudgeX').addEventListener('click', () => {
+        try{ localStorage.setItem('cm.nudgeSnooze', String(Date.now())); }catch(e){}
+        $('nudge').classList.add('hidden');
+      });
+    })();
 
     /* =======================================================================
        PWA: web app manifest + icons + (best-effort) service worker.
@@ -1558,24 +2337,12 @@
       const al = document.createElement('link'); al.rel='apple-touch-icon'; al.href=apple; document.head.appendChild(al);
     }catch(e){}
 
-    /* Service worker.
-       NOTE: browsers only register service-worker scripts served from http(s),
-       so in strict single-file mode (opening the file directly) this is a no-op.
-       To enable FULL offline once you HOST the app online, create a file called
-       'sw.js' next to index.html containing the SW_CODE below, and replace the
-       registration line with: navigator.serviceWorker.register('sw.js'). */
-    const SW_CODE = [
-      "const C='camping-map-v2';",
-      "const A=['https://unpkg.com/leaflet@1.9.4/dist/leaflet.css','https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'];",
-      "self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>c.addAll(A).catch(()=>{})));});",
-      "self.addEventListener('activate',e=>{self.clients.claim();});",
-      "self.addEventListener('fetch',e=>{if(e.request.method!=='GET')return;e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request).then(resp=>{try{const cp=resp.clone();caches.open(C).then(c=>c.put(e.request,cp));}catch(_){}return resp;}).catch(()=>caches.match(e.request))));});"
-    ].join('\n');
-    if('serviceWorker' in navigator){
-      try{
-        const swurl = URL.createObjectURL(new Blob([SW_CODE], {type:'text/javascript'}));
-        navigator.serviceWorker.register(swurl).catch(() => {});
-      }catch(e){}
+    /* Service worker — real offline support, lives in sw.js next to this file.
+       (Blob-URL registration is rejected by browsers, which is why the old
+       inline version never actually registered.) Only works over http(s);
+       opening index.html straight from disk skips it harmlessly. */
+    if('serviceWorker' in navigator && /^https?:$/.test(location.protocol)){
+      try{ navigator.serviceWorker.register('sw.js').catch(() => {}); }catch(e){}
     }
 
     /* Install hint (only on touch devices, not when already installed) */
@@ -1593,6 +2360,10 @@
        ======================================================================= */
     renderMarkers();
     applyFilters();
+    renderTrips();
+    takeSnapshot('daily');           // quiet safety copy, max one per day
+    refreshRoadData();               // fill in road km + drive times if needed
+    if(localStorage.getItem('cm.rings') === '1') setRings(true);
     setTimeout(() => map.invalidateSize(), 200);
   })();
   </script>
