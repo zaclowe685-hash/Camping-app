@@ -1,8 +1,10 @@
 /* Camping Map service worker — makes the app open with no reception.
    Strategy: the page itself is network-first (so new deploys always show up),
    everything else (Leaflet, map tiles) is cache-first with runtime fill,
-   so any area you've looked at while online still draws offline. */
-const CACHE = 'camping-map-v4';
+   so any area you've looked at while online still draws offline.
+   Live data (weather, road routes, place search) is never cached here —
+   v4 cached it, which froze each spot's forecast at the first lookup. */
+const CACHE = 'camping-map-v5';
 const CORE = [
   './',
   'index.html',
@@ -25,8 +27,17 @@ self.addEventListener('activate', e => {
   );
 });
 
+// Only these get cache-first: the app's own files, the map library, map tiles.
+function cacheable(url) {
+  const u = new URL(url);
+  return u.origin === self.location.origin ||
+         u.hostname === 'unpkg.com' ||
+         /(^|\.)tile\.openstreetmap\.org$/.test(u.hostname);
+}
+
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
+  if (e.request.mode !== 'navigate' && !cacheable(e.request.url)) return;  // live data → straight to the network
   if (e.request.mode === 'navigate') {
     // Page: try the network first so updates arrive, fall back to cache offline.
     e.respondWith(

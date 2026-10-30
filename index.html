@@ -520,7 +520,7 @@
           </div>
           <input id="importFile" type="file" accept=".json,application/json" class="hidden" />
         </div>
-        <div class="ver">Camping Map v4 — road distances, trips &amp; more</div>
+        <div class="ver">Camping Map v4.1 — road distances, trips &amp; more</div>
       </section>
 
       <!-- ===================== TRIPS TAB ===================== -->
@@ -1194,7 +1194,15 @@
         const m = L.marker([s.lat, s.lng], { icon:campIcon(s.status) })
                    .bindPopup(popupHTML(s), { maxWidth:280, className:'camp-popup', autoPanPadding:[20,60] });
         // Desktop: show details on HOVER. Touch: default tap opens the popup.
-        if(canHover){ m.on('mouseover', () => m.openPopup()); }
+        // (Leaflet's own click toggles the popup, so a click after the hover
+        // would shut it again — reopen it in the same tick so it just stays.)
+        if(canHover){
+          m.on('mouseover', () => m.openPopup());
+          m.on('click', () => { if(!m.isPopupOpen()) m.openPopup(); });
+        }
+        // Pins inside a cluster get a brand-new element each time they
+        // reappear, so re-apply the search highlight whenever one does.
+        m.on('add', () => styleMarker(s, m));
         m.addTo(campLayer);
         markerById[s.id] = m;
       });
@@ -1304,16 +1312,18 @@
       applyFilters();
     });
 
+    // highlight / dim one pin to match the current filters (no-op while it's inside a cluster)
+    function styleMarker(s, m){
+      const el = m.getElement(); if(!el) return;
+      const active = filtersActive(), ok = matchSpot(s);
+      el.classList.toggle('dim', active && !ok);
+      el.classList.toggle('match', active && ok);
+    }
+
     function applyFilters(){
       const active = filtersActive();
       // 1) highlight / dim markers on the map
-      spots.forEach(s => {
-        const m = markerById[s.id]; if(!m) return;
-        const el = m.getElement(); if(!el) return;
-        const ok = matchSpot(s);
-        el.classList.toggle('dim', active && !ok);
-        el.classList.toggle('match', active && ok);
-      });
+      spots.forEach(s => { const m = markerById[s.id]; if(m) styleMarker(s, m); });
       // 2) results list, in the chosen sort order
       const list = spots.filter(matchSpot).slice().sort(SORTERS[sortBy]);
       renderResults(list, active);
@@ -1355,16 +1365,25 @@
       }).join('');
     }
 
+    // fly to a spot and open its popup. The pin only exists on the map once the
+    // move (and the clusters' own animation) has finished, so wait for it.
+    function focusSpot(id, minZoom){
+      const s = byId(id); if(!s) return;
+      const tryOpen = n => {
+        const m = markerById[id]; if(!m) return;
+        if(map.hasLayer(m)) m.openPopup();
+        else if(n > 0) setTimeout(() => tryOpen(n-1), 150);
+      };
+      map.once('moveend', () => tryOpen(10));
+      map.setView([s.lat, s.lng], Math.max(map.getZoom(), minZoom));
+    }
+
     // tap a result → jump to it on the map
     document.getElementById('results').addEventListener('click', e => {
       const card = e.target.closest('.rcard'); if(!card) return;
-      const id = card.dataset.id; const s = byId(id); if(!s) return;
+      const id = card.dataset.id; if(!byId(id)) return;
       switchTab('map');
-      setTimeout(() => {
-        map.invalidateSize();
-        map.setView([s.lat, s.lng], Math.max(map.getZoom(), 12));
-        const m = markerById[id]; if(m) m.openPopup();
-      }, 80);
+      setTimeout(() => { map.invalidateSize(); focusSpot(id, 12); }, 80);
     });
 
     document.getElementById('clearFilters').addEventListener('click', () => {
@@ -1487,7 +1506,7 @@
       form.cost    = spot ? (spot.cost||'unsure') : 'unsure';
 
       $('fName').value  = spot ? spot.name  : '';
-      setDriveBoxes(spot ? (spot.drive||0) : 0);
+      setDriveBoxes(spot ? (driveMinOf(spot)||0) : 0);   // the time the app actually shows, not the old estimate
       $('fNotes').value = spot ? (spot.notes||'') : '';
       $('fLink').value  = spot ? (spot.link||'') : '';
       $('fLat').value   = spot ? spot.lat : '';
@@ -1696,8 +1715,8 @@
           data.roadLat = old.roadLat; data.roadLng = old.roadLng;
         }
       }
-      // a typed drive time that doesn't match the routed one counts as manual
-      data.driveManual = drive > 0 && drive !== form.routeMin;
+      // only a hand-typed drive time that differs from the routed one counts as manual
+      data.driveManual = !!form.driveTouched && drive > 0 && drive !== form.routeMin;
       if(editingId){
         const i = spots.findIndex(s => s.id===editingId);
         if(i>=0) spots[i] = data;
@@ -1711,8 +1730,7 @@
       renderMarkers();
       refreshRoadData();                       // fills in road figures if we couldn't in the form
       toast(wasEditing ? 'Saved' : 'Spot saved');
-      map.setView([data.lat, data.lng], Math.max(map.getZoom(), 11));
-      const m = markerById[id]; if(m) setTimeout(() => m.openPopup(), 150);
+      focusSpot(id, 11);
     });
 
     // ----- delete (with undo) -----
@@ -1967,14 +1985,16 @@
       const idMap = {}, nameMap = {};
       spots.forEach(s => { idMap[s.id] = s; nameMap[s.name.trim().toLowerCase()] = s; });
       let added = 0, updated = 0;
+      const idSwap = {};   // file id → our id, for spots matched by name (each device seeds its own ids)
       cleanSpots.forEach(n => {
         const ex = idMap[n.id] || nameMap[n.name.trim().toLowerCase()];
-        if(ex){ n.id = ex.id; spots[spots.indexOf(ex)] = n; updated++; }
+        if(ex){ if(n.id !== ex.id) idSwap[n.id] = ex.id; n.id = ex.id; spots[spots.indexOf(ex)] = n; updated++; }
         else{ spots.push(n); added++; }
       });
       if(cleanTrips){
         const tMap = {}; trips.forEach(t => tMap[t.id] = t);
         cleanTrips.forEach(nt => {
+          if(idSwap[nt.spotId]) nt.spotId = idSwap[nt.spotId];   // keep the trip pointing at the merged spot
           const ex = tMap[nt.id];
           if(ex){ trips[trips.indexOf(ex)] = nt; } else { trips.push(nt); }
         });
