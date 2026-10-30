@@ -4,417 +4,23 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Camping Map</title>
-  <meta name="description" content="Track camping spots on a map — distance from home, drive time, dogs and ratings." />
-  <meta name="theme-color" content="#2e7d32" />
+  <meta name="description" content="Track camping spots on a map — distance from home, drive time, dogs, weather and trips." />
+  <meta name="theme-color" content="#2e7d32" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#0e1411" media="(prefers-color-scheme: dark)" />
 
-  <!-- ===== iOS / Android "add to home screen" (PWA) meta ===== -->
+  <!-- iOS / Android "add to home screen" -->
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Camping Map" />
 
-  <!-- ===== Leaflet map library (free, from CDN — no API key needed) ===== -->
-  <link rel="stylesheet"
-        href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
-        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
-        crossorigin="" />
-  <!-- Marker clustering plugin (groups pins when zoomed out) -->
+  <!-- Leaflet map library + marker clustering (free, from CDN — no API key) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" crossorigin="" />
-
-  <style>
-    :root{
-      --green:#2e7d32;        /* 'Been there' + brand colour */
-      --green-d:#1b5e20;
-      --amber:#e8740c;        /* 'Want to go' */
-      --home:#1565c0;         /* Home marker */
-      --bg:#eef2ee;
-      --card:#ffffff;
-      --text:#1b2620;
-      --muted:#69756d;
-      --line:#e1e8e2;
-      --star:#f5a623;
-      --danger:#c62828;
-      --shadow:0 6px 18px rgba(20,40,25,.16);
-    }
-    *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-    html,body{height:100%;margin:0}
-    body{
-      font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
-      color:var(--text);background:var(--bg);
-      font-size:17px;line-height:1.4;
-      overscroll-behavior:none;
-    }
-    h1,h2,h3{margin:0;font-weight:700}
-    button{font-family:inherit;font-size:16px;cursor:pointer}
-
-    #app{display:flex;flex-direction:column;height:100vh;height:100dvh}
-    main{flex:1;position:relative;overflow:hidden}
-
-    .view{position:absolute;inset:0;display:none}
-    .view.active{display:block}
-    #view-search.active{display:block;overflow-y:auto;-webkit-overflow-scrolling:touch}
-
-    /* ===== Map ===== */
-    #map{position:absolute;inset:0;background:#aadaff}
-    .leaflet-container{font:inherit}
-    /* tiny, faint OpenStreetMap credit */
-    .leaflet-control-attribution{font-size:9px;background:rgba(255,255,255,.5);opacity:.65;padding:0 5px}
-    .leaflet-control-attribution a{color:#5a6660}
-
-    /* Floating 'Add spot' button */
-    .fab{
-      position:absolute;right:14px;bottom:16px;z-index:600;
-      background:var(--green);color:#fff;border:none;
-      padding:15px 20px;border-radius:30px;font-size:17px;font-weight:700;
-      box-shadow:var(--shadow);display:flex;align-items:center;gap:6px;
-    }
-    .fab:active{transform:scale(.97);background:var(--green-d)}
-
-    /* Floating 'my location' button */
-    .locate-fab{
-      position:absolute;left:14px;bottom:16px;z-index:600;
-      width:52px;height:52px;border-radius:50%;background:#fff;border:none;
-      font-size:22px;box-shadow:var(--shadow);
-      display:flex;align-items:center;justify-content:center;
-    }
-    .locate-fab:active{transform:scale(.95)}
-    .locate-fab.busy{opacity:.55;pointer-events:none}
-
-    /* 'You are here' blue dot */
-    .me-marker{background:transparent;border:0}
-    .me-dot{
-      width:18px;height:18px;background:var(--home);border:3px solid #fff;border-radius:50%;
-      box-shadow:0 0 0 2px rgba(21,101,192,.35),0 2px 6px rgba(0,0,0,.35);
-      animation:mepulse 2s ease-out infinite;
-    }
-    @keyframes mepulse{
-      0%{box-shadow:0 0 0 2px rgba(21,101,192,.35),0 2px 6px rgba(0,0,0,.35)}
-      50%{box-shadow:0 0 0 9px rgba(21,101,192,.12),0 2px 6px rgba(0,0,0,.35)}
-      100%{box-shadow:0 0 0 2px rgba(21,101,192,.35),0 2px 6px rgba(0,0,0,.35)}
-    }
-
-    /* Small dismissible install hint */
-    #installHint{
-      position:absolute;left:10px;right:10px;bottom:16px;z-index:600;
-      background:#1b2620;color:#fff;border-radius:14px;padding:12px 14px;
-      box-shadow:var(--shadow);font-size:15px;display:none;align-items:center;gap:10px;
-    }
-    #installHint.show{display:flex}
-    #installHint button{background:none;border:1px solid #ffffff55;color:#fff;border-radius:8px;padding:6px 10px}
-
-    /* ===== Map markers (tent / home pins) ===== */
-    .camp-marker,.home-marker{background:transparent;border:0}
-    .pin{
-      width:34px;height:34px;border:3px solid #fff;border-radius:50% 50% 50% 0;
-      transform:rotate(-45deg);box-shadow:0 4px 8px rgba(0,0,0,.35);
-      display:flex;align-items:center;justify-content:center;
-      transition:transform .15s ease, box-shadow .15s ease;
-    }
-    .pin svg{transform:rotate(45deg);width:18px;height:18px;display:block}
-    .m-been  .pin{background:var(--green)}
-    .m-want  .pin{background:var(--amber)}
-    .home-marker .pin{width:40px;height:40px;background:var(--home);border-width:4px}
-    .home-marker .pin svg{width:22px;height:22px}
-    /* filter states */
-    .camp-marker.dim{opacity:.32;filter:grayscale(.85)}
-    .camp-marker.match .pin{transform:rotate(-45deg) scale(1.2);box-shadow:0 0 0 5px rgba(46,125,50,.35),0 6px 14px rgba(0,0,0,.4)}
-    .m-want.match .pin{box-shadow:0 0 0 5px rgba(232,116,12,.35),0 6px 14px rgba(0,0,0,.4)}
-
-    /* ===== Spot detail popup ===== */
-    .leaflet-popup-content-wrapper{border-radius:16px;box-shadow:var(--shadow)}
-    .leaflet-popup-content{margin:14px 16px;width:240px !important;font-size:16px}
-    .cp-name{font-size:20px;font-weight:800;margin-bottom:6px}
-    .cp-badges{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px}
-    .badge{font-size:13px;font-weight:700;padding:3px 9px;border-radius:20px;color:#fff}
-    .badge.been{background:var(--green)}
-    .badge.want{background:var(--amber)}
-    /* cost badges — outlined so they read differently from the status badges */
-    .badge.cost,.rbadge.cost{background:#fff;border:1.5px solid}
-    .badge.cost-free,.rbadge.cost-free{color:#1e7d3f;border-color:#1e7d3f}
-    .badge.cost-paid,.rbadge.cost-paid{color:#b26a00;border-color:#b26a00}
-    .badge.cost-unsure,.rbadge.cost-unsure{color:#7c868f;border-color:#a5adb5}
-    .cp-stars{color:var(--star);font-size:16px;letter-spacing:1px}
-    .cp-dist{font-size:22px;font-weight:800;color:var(--green-d);margin:2px 0 8px}
-    .cp-dist small{font-size:13px;color:var(--muted);font-weight:600}
-    .cp-row{font-size:15px;color:#3a463f;margin-bottom:4px}
-    .cp-notes{font-size:14px;color:#42504a;background:#f3f7f3;border-radius:10px;padding:8px 10px;margin:8px 0;white-space:pre-wrap}
-    .cp-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
-    .cp-actions button{flex:1 1 45%;border:none;border-radius:10px;padding:11px 0;font-weight:700}
-    .cp-link{flex-basis:100% !important;background:#ede7f6;color:#4527a0}
-    .cp-dir{background:var(--green);color:#fff}
-    .cp-wx{background:#e3edf8;color:var(--home)}
-    .cp-edit{background:#e7f1e8;color:var(--green-d)}
-    .cp-del{background:#fbe9e9;color:var(--danger);flex-basis:100% !important}
-
-    /* ===== Bottom tab bar ===== */
-    .tabbar{
-      display:flex;background:var(--card);border-top:1px solid var(--line);
-      padding-bottom:env(safe-area-inset-bottom);
-    }
-    .tab{
-      flex:1;background:none;border:none;padding:10px 0 12px;
-      display:flex;flex-direction:column;align-items:center;gap:3px;
-      color:var(--muted);font-size:13px;font-weight:600;
-    }
-    .tab .ico{font-size:24px;line-height:1}
-    .tab.active{color:var(--green)}
-
-    /* ===== Search / filter tab ===== */
-    .search-head{padding:18px 18px 6px}
-    .search-head h2{font-size:24px}
-    .search-box{position:relative;margin:10px 16px 0}
-    .search-box .mag{position:absolute;left:14px;top:50%;transform:translateY(-50%);font-size:17px;pointer-events:none;opacity:.6}
-    .search-box input{
-      width:100%;border:1.5px solid var(--line);border-radius:14px;
-      padding:13px 44px 13px 42px;font-size:16px;font-family:inherit;background:#fff;color:var(--text);
-      -webkit-appearance:none;appearance:none;
-    }
-    .search-box input:focus{outline:none;border-color:var(--green)}
-    .search-box .clear-q{
-      position:absolute;right:8px;top:50%;transform:translateY(-50%);
-      background:#eef2ee;border:none;color:var(--muted);border-radius:50%;
-      width:30px;height:30px;font-size:15px;line-height:1;
-    }
-    .filters{padding:6px 16px 4px}
-    .f-group{margin:14px 0}
-    .f-label{font-size:15px;font-weight:700;color:#34403a;margin-bottom:8px}
-    .chips{display:flex;flex-wrap:wrap;gap:8px}
-    .chips button{
-      background:#fff;border:1.5px solid var(--line);color:#34403a;
-      padding:10px 14px;border-radius:22px;font-weight:600;
-    }
-    .chips button.active{background:var(--green);border-color:var(--green);color:#fff}
-    .stars-edit{display:flex;align-items:center;gap:4px;font-size:30px;color:#cfd8d1;user-select:none}
-    .stars-edit .s{cursor:pointer;line-height:1}
-    .stars-edit .s.on{color:var(--star)}
-    .stars-edit .clear{font-size:14px;color:var(--muted);margin-left:10px;padding:6px 10px;border:1px solid var(--line);border-radius:16px;background:#fff}
-
-    .btn{border:none;border-radius:12px;padding:14px 18px;font-weight:700;font-size:16px}
-    .btn.primary{background:var(--green);color:#fff}
-    .btn.primary:active{background:var(--green-d)}
-    .btn.ghost{background:#eef2ee;color:#34403a;border:1.5px solid var(--line)}
-    .btn.danger{background:#fbe9e9;color:var(--danger)}
-    .btn.small{padding:10px 14px;font-size:15px}
-
-    .sort-row{display:flex;align-items:center;gap:8px;padding:12px 16px 0;flex-wrap:wrap}
-    .sort-lab{font-size:14px;font-weight:700;color:#34403a}
-    .sort-row button{
-      background:#fff;border:1.5px solid var(--line);color:#34403a;
-      padding:8px 12px;border-radius:18px;font-weight:600;font-size:14px;
-    }
-    .sort-row button.active{background:var(--green);border-color:var(--green);color:#fff}
-
-    .results-head{padding:6px 18px 2px;font-size:15px;color:var(--muted);font-weight:600}
-    .results{padding:8px 16px 24px;display:flex;flex-direction:column;gap:10px}
-    .rcard{
-      background:var(--card);border:1px solid var(--line);border-radius:14px;
-      padding:14px;box-shadow:0 2px 6px rgba(20,40,25,.05);
-      display:flex;justify-content:space-between;align-items:flex-start;gap:12px;
-    }
-    .rcard:active{background:#f6faf6}
-    .rcard .rname{font-size:18px;font-weight:800;margin-bottom:4px}
-    .rcard .rmeta{font-size:14px;color:#46524b}
-    .rcard .rbadge{font-size:12px;font-weight:700;padding:2px 8px;border-radius:14px;color:#fff;margin-right:6px}
-    .rbadge.been{background:var(--green)}.rbadge.want{background:var(--amber)}
-    .rcard .rstars{color:var(--star);font-size:14px}
-    .rcard .rdist{text-align:right;flex-shrink:0}
-    .rcard .rdist b{font-size:20px;color:var(--green-d);display:block}
-    .rcard .rdist span{font-size:12px;color:var(--muted)}
-    .empty{padding:30px 18px;text-align:center;color:var(--muted)}
-
-    /* ===== Weather sheet ===== */
-    .wx-sub{font-size:14px;color:var(--muted);font-weight:600;margin:-6px 0 6px}
-    .wx-row{display:flex;align-items:center;gap:12px;padding:11px 2px;border-bottom:1px solid var(--line);font-size:16px}
-    .wx-row:last-child{border-bottom:0}
-    .wx-day{flex:1;font-weight:700}
-    .wx-ico{font-size:24px;line-height:1}
-    .wx-rain{color:var(--home);font-size:14px;font-weight:700;width:58px;text-align:right}
-    .wx-temp{font-weight:800;width:76px;text-align:right}
-    .wx-temp small{color:var(--muted);font-weight:600}
-
-    /* ===== Backup section ===== */
-    .backup{margin:6px 16px 30px;padding:16px;background:var(--card);border:1px solid var(--line);border-radius:14px}
-    .backup .f-label{margin-bottom:4px}
-    .backup-hint{margin:0 0 12px;font-size:14px;color:var(--muted)}
-    .backup-btns{display:flex;gap:10px}
-    .backup-btns .btn{flex:1}
-    .ver{text-align:center;font-size:12px;color:var(--muted);padding:0 0 26px}
-
-    /* ===== Add / edit form (bottom sheet) ===== */
-    .overlay{position:fixed;inset:0;z-index:1000;background:rgba(15,25,18,.45);
-      display:flex;align-items:flex-end;justify-content:center}
-    .overlay.hidden{display:none}
-    .sheet{
-      background:var(--card);width:100%;max-width:560px;
-      border-radius:22px 22px 0 0;padding:6px 18px calc(20px + env(safe-area-inset-bottom));
-      max-height:92vh;overflow-y:auto;box-shadow:0 -8px 30px rgba(0,0,0,.25);
-      animation:rise .22s ease;
-    }
-    @keyframes rise{from{transform:translateY(30px);opacity:.6}to{transform:none;opacity:1}}
-    .sheet-grab{width:42px;height:5px;background:#d4ddd6;border-radius:3px;margin:8px auto 6px}
-    .sheet h2{font-size:22px;margin:4px 0 12px}
-    /* The grab handle + title bar are the drag-to-dismiss grip */
-    .sheet-grip{cursor:grab;touch-action:none}
-    .sheet-grip:active{cursor:grabbing}
-    .sheet.dragging{animation:none;transition:transform .12s ease}
-    .sheet.dragging{transition:none}
-    @media (hover:none){ .sheet-grip{cursor:default} }
-    .fld{display:block;margin:14px 0}
-    .fld>span{display:block;font-size:15px;font-weight:700;color:#34403a;margin-bottom:7px}
-    .fld input,.fld textarea{
-      width:100%;border:1.5px solid var(--line);border-radius:12px;
-      padding:13px 14px;font-size:16px;font-family:inherit;background:#fbfdfb;color:var(--text);
-    }
-    .fld textarea{resize:vertical}
-    .fld input:focus,.fld textarea:focus{outline:none;border-color:var(--green)}
-    .seg{display:flex;gap:8px}
-    .seg button{
-      flex:1;background:#fff;border:1.5px solid var(--line);color:#34403a;
-      padding:12px 6px;border-radius:12px;font-weight:600;
-    }
-    .seg button.active{background:var(--green);border-color:var(--green);color:#fff}
-    .pick{
-      width:100%;background:#e7f1e8;color:var(--green-d);border:1.5px dashed var(--green);
-      border-radius:12px;padding:14px;font-weight:700;margin-bottom:10px;
-    }
-    .coords{display:flex;gap:10px}
-    .coords label{flex:1;font-size:13px;color:var(--muted);font-weight:600}
-    .coords input{margin-top:4px}
-    .distline{margin-top:10px;font-size:18px;font-weight:800;color:var(--green-d);min-height:24px}
-    .form-actions{display:flex;gap:10px;margin-top:20px}
-    .form-actions .btn{flex:1}
-    .hidden{display:none !important}
-
-    /* Pick-location banner */
-    #pickBanner{
-      position:fixed;left:10px;right:10px;top:calc(10px + env(safe-area-inset-top));z-index:1100;
-      background:var(--green);color:#fff;border-radius:14px;padding:14px 16px;
-      box-shadow:var(--shadow);display:flex;align-items:center;justify-content:space-between;gap:12px;font-weight:600;
-    }
-    #pickBanner.hidden{display:none}
-    #pickBanner button{background:#ffffff22;border:1px solid #ffffff66;color:#fff;border-radius:10px;padding:8px 12px}
-
-    /* Toast */
-    #toast{
-      position:fixed;left:50%;bottom:90px;transform:translateX(-50%) translateY(20px);
-      background:#1b2620;color:#fff;padding:11px 18px;border-radius:24px;font-size:15px;
-      z-index:1200;opacity:0;transition:.25s;pointer-events:none;box-shadow:var(--shadow);
-    }
-    #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
-    #toast.has-undo{pointer-events:auto}
-    #toast .undo-btn{
-      background:none;border:none;color:#9fdba4;font-weight:800;font-size:15px;
-      margin-left:12px;padding:2px 4px;text-decoration:underline;
-    }
-
-    /* Crosshair cursor while picking a location */
-    .picking .leaflet-container{cursor:crosshair}
-    /* While picking: existing pins must not steal the tap, and the floating
-       buttons get out of the way so they can't reset the half-filled form */
-    .picking .camp-marker,.picking .home-marker,.picking .me-marker{pointer-events:none}
-    .picking .fab,.picking .locate-fab{display:none}
-
-    /* ===== Location tools in the add form ===== */
-    .geo-row{display:flex;gap:8px;margin-bottom:10px}
-    .geo-row input{
-      flex:1;min-width:0;border:1.5px solid var(--line);border-radius:12px;
-      padding:12px 14px;font-size:16px;font-family:inherit;background:#fbfdfb;color:var(--text);
-      -webkit-appearance:none;appearance:none;
-    }
-    .geo-row input:focus{outline:none;border-color:var(--green)}
-    .geo-row button{background:var(--green);color:#fff;border:none;border-radius:12px;padding:0 16px;font-weight:700}
-    .geo-row button:active{background:var(--green-d)}
-    .geo-results{margin:-4px 0 10px;border:1.5px solid var(--line);border-radius:12px;overflow:hidden;background:#fff}
-    .geo-results button{display:block;width:100%;text-align:left;background:none;border:none;border-bottom:1px solid var(--line);padding:11px 12px;font-size:14px;color:#34403a}
-    .geo-results button:last-child{border-bottom:0}
-    .geo-results button:active{background:#eef6ee}
-    .geo-hint{font-size:13px;color:var(--muted);padding:10px 12px}
-    .loc-btns{display:flex;gap:8px}
-    .loc-btns .pick{flex:1;margin-bottom:10px;padding:12px 6px}
-    .distline small{display:block;font-size:13px;color:var(--muted);font-weight:600;margin-top:2px}
-
-    /* ===== Marker clusters ===== */
-    .camp-cluster{background:transparent;border:0}
-    .cluster-bubble{
-      width:40px;height:40px;border-radius:50%;
-      background:var(--green);color:#fff;border:3px solid #fff;
-      display:flex;align-items:center;justify-content:center;
-      font-weight:800;font-size:15px;box-shadow:0 3px 10px rgba(0,0,0,.3);
-    }
-    .picking .camp-cluster{pointer-events:none}
-
-    /* ===== Drive-time rings ===== */
-    .rings-fab{bottom:80px;font-size:22px}
-    .rings-fab.on{background:var(--green);color:#fff}
-    .ring-label{background:transparent;border:0}
-    .ring-label span{
-      background:rgba(255,255,255,.85);color:var(--green-d);font-size:12px;font-weight:800;
-      padding:3px 8px;border-radius:10px;border:1px solid rgba(46,125,50,.35);
-      box-shadow:0 1px 4px rgba(0,0,0,.15);white-space:nowrap;
-    }
-
-    /* ===== Trips tab ===== */
-    #view-trips.active{display:block;overflow-y:auto;-webkit-overflow-scrolling:touch}
-    .trips-head{padding:18px 18px 6px;display:flex;align-items:center;justify-content:space-between;gap:10px}
-    .trips-head h2{font-size:24px}
-    .trip-add{background:var(--green);color:#fff;border:none;border-radius:22px;padding:10px 16px;font-weight:700;font-size:15px;flex-shrink:0}
-    .trip-add:active{background:var(--green-d)}
-    .trip-sec{padding:4px 18px 2px;font-size:15px;color:var(--muted);font-weight:700;margin-top:8px}
-    .trips-list{padding:8px 16px 8px;display:flex;flex-direction:column;gap:10px}
-    .tcard{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;box-shadow:0 2px 6px rgba(20,40,25,.05)}
-    .tcard:active{background:#f6faf6}
-    .tcard .tname{font-size:18px;font-weight:800}
-    .tcard .twhen{font-size:14px;color:#46524b;margin-top:3px}
-    .tcard .tcount{display:inline-block;background:#e7f1e8;color:var(--green-d);font-size:13px;font-weight:800;border-radius:14px;padding:4px 11px;margin-top:8px}
-    .tcard .tcount.now{background:var(--green);color:#fff}
-    .tcard .tnotes{font-size:14px;color:#42504a;margin-top:6px;white-space:pre-wrap}
-    .tcard.past{opacity:.78}
-    .twx{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
-    .twx .twx-day{background:#f3f7f3;border:1px solid var(--line);border-radius:10px;padding:6px 8px;text-align:center;font-size:12px;font-weight:700;color:#42504a;min-width:52px}
-    .twx .twx-day .e{font-size:18px;display:block}
-
-    /* ===== Export-nudge banner ===== */
-    .nudge{
-      margin:12px 16px 0;background:#fff7e6;border:1.5px solid #f0d9a8;border-radius:14px;
-      padding:12px 14px;display:flex;align-items:center;gap:10px;font-size:14px;color:#6b5416;
-    }
-    .nudge span{flex:1}
-    .nudge button{border:none;border-radius:10px;padding:8px 12px;font-weight:700;flex-shrink:0}
-    .nudge .nudge-go{background:var(--green);color:#fff}
-    .nudge .nudge-x{background:none;color:#9a8a55;font-size:16px;padding:8px 6px}
-
-    /* ===== Weather extras (wind + best-day) ===== */
-    .wx-rain{width:50px}
-    .wx-wind{color:#607280;font-size:13px;font-weight:700;width:50px;text-align:right}
-    .wx-temp{width:72px}
-    .wx-row.best{background:#e8f5e9;border-radius:12px;border-bottom-color:transparent;padding-left:10px;padding-right:10px}
-    .wx-best-chip{font-size:11px;font-weight:800;background:var(--green);color:#fff;border-radius:10px;padding:2px 7px;margin-left:6px;vertical-align:middle;white-space:nowrap}
-
-    /* ===== Popup share button ===== */
-    .cp-share{background:#fff3e0;color:#b26a00}
-
-    /* ===== Snapshot restore list ===== */
-    .snap-list{display:flex;flex-direction:column;gap:8px;margin:6px 0}
-    .snap-list button{
-      display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;
-      background:#fbfdfb;border:1.5px solid var(--line);border-radius:12px;
-      padding:12px 14px;font-size:15px;color:#34403a;font-weight:600;text-align:left;
-    }
-    .snap-list button b{color:var(--green-d);flex-shrink:0}
-    .snap-list button:active{background:#eef6ee}
-
-    /* Trip form select */
-    .fld select{
-      width:100%;border:1.5px solid var(--line);border-radius:12px;
-      padding:13px 14px;font-size:16px;font-family:inherit;background:#fbfdfb;color:var(--text);
-      -webkit-appearance:none;appearance:none;
-    }
-    .fld select:focus{outline:none;border-color:var(--green)}
-
-    noscript{display:block;padding:40px;text-align:center}
-  </style>
+  <link rel="stylesheet" href="style.css?v=5" />
 </head>
-<body>
+<body class="intro">
   <noscript>This app needs JavaScript turned on to show the map.</noscript>
 
   <div id="app">
@@ -422,9 +28,31 @@
       <!-- ===================== MAP TAB ===================== -->
       <section id="view-map" class="view active">
         <div id="map"></div>
+
+        <div class="topbar">
+          <div class="brandpill">
+            <div class="logo">⛺</div>
+            <div style="min-width:0">
+              <div class="t">Camping Map</div>
+              <div class="s" id="brandSub"></div>
+            </div>
+          </div>
+          <button id="styleBtn" class="round-btn" aria-label="Change map style">🗺️</button>
+        </div>
+        <div id="styleMenu" class="style-menu hidden">
+          <button data-style="streets"><span class="sw sw-streets"></span>Streets</button>
+          <button data-style="topo"><span class="sw sw-topo"></span>Topo</button>
+          <button data-style="sat"><span class="sw sw-sat"></span>Satellite</button>
+        </div>
+
+        <div class="map-banners">
+          <button id="awayBanner" class="away-banner hidden"></button>
+          <button id="filterChip" class="filter-chip hidden"></button>
+        </div>
+
         <button id="addBtn" class="fab" aria-label="Add a camping spot">＋ Add spot</button>
-        <button id="locateBtn" class="locate-fab" aria-label="Show my location">📍</button>
-        <button id="ringsBtn" class="locate-fab rings-fab" aria-label="Show drive-time rings">⏱️</button>
+        <button id="locateBtn" class="round-btn locate-fab" aria-label="Show my location">📍</button>
+        <button id="ringsBtn" class="round-btn rings-fab" aria-label="Show drive-time rings">⏱️</button>
         <div id="installHint">
           <span>Tip: tap your browser's Share button, then 'Add to Home Screen' to install this app.</span>
           <button id="hintClose">Got it</button>
@@ -433,48 +61,39 @@
 
       <!-- ===================== SEARCH TAB ===================== -->
       <section id="view-search" class="view">
-        <div class="search-head"><h2>Search &amp; filter</h2></div>
+        <div class="page-head">
+          <div><h2>Find a spot</h2><p id="searchSub"></p></div>
+        </div>
         <div id="nudge" class="nudge hidden">
-          <span>It's been about a month since your last backup — worth exporting one now.</span>
-          <button id="nudgeGo" class="nudge-go">Export</button>
+          <span>It's been about a month since your last backup — worth saving one now.</span>
+          <button id="nudgeGo" class="nudge-go">Back up</button>
           <button id="nudgeX" class="nudge-x" aria-label="Dismiss">✕</button>
         </div>
+
         <div class="search-box">
           <span class="mag">🔍</span>
           <input id="filName" type="search" placeholder="Search name or notes…" autocomplete="off" />
           <button id="filNameClear" class="clear-q hidden" aria-label="Clear search">✕</button>
         </div>
-        <div class="filters">
+
+        <button id="weekendBtn" class="weekend-cta">
+          <span class="sun">☀️</span>
+          <span><b>Where's good this weekend?</b><small>Ranks your spots by the weekend forecast</small></span>
+        </button>
+
+        <div class="filter-bar">
+          <button id="filterToggle" class="filter-toggle">⚙️ Filters <span id="filterCount" class="n hidden"></span><span class="chev">▾</span></button>
+          <button id="clearFilters" class="clear-all hidden">Clear</button>
+        </div>
+        <div id="filterPanel" class="filters hidden">
           <div class="f-group">
-            <div class="f-label">Max drive time from home</div>
+            <div class="f-label">Max drive from home</div>
             <div class="chips" id="filDrive">
-              <button data-min="60">within 1 hr</button>
-              <button data-min="120">within 2 hrs</button>
-              <button data-min="180">within 3 hrs</button>
-              <button data-min="240">within 4 hrs</button>
+              <button data-min="60">1 hr</button>
+              <button data-min="120">2 hrs</button>
+              <button data-min="180">3 hrs</button>
+              <button data-min="240">4 hrs</button>
               <button data-min="Infinity" class="active">any</button>
-            </div>
-          </div>
-          <div class="f-group">
-            <div class="f-label">Dogs allowed</div>
-            <div class="chips" id="filDogs">
-              <button data-val="any" class="active">any</button>
-              <button data-val="yes">dogs OK</button>
-              <button data-val="no">dogs forbidden</button>
-            </div>
-          </div>
-          <div class="f-group">
-            <div class="f-label">Toilets</div>
-            <div class="chips" id="filToilets">
-              <button data-val="any" class="active">any</button>
-              <button data-val="no">bring toilets</button>
-            </div>
-          </div>
-          <div class="f-group">
-            <div class="f-label">Vehicle access</div>
-            <div class="chips" id="filFourwd">
-              <button data-val="any" class="active">any</button>
-              <button data-val="yes">4WD needed</button>
             </div>
           </div>
           <div class="f-group">
@@ -486,6 +105,14 @@
             </div>
           </div>
           <div class="f-group">
+            <div class="f-label">Dogs</div>
+            <div class="chips" id="filDogs">
+              <button data-val="any" class="active">any</button>
+              <button data-val="yes">🐾 dogs OK</button>
+              <button data-val="no">🚫 no dogs</button>
+            </div>
+          </div>
+          <div class="f-group">
             <div class="f-label">Cost</div>
             <div class="chips" id="filCost">
               <button data-val="any" class="active">any</button>
@@ -494,40 +121,61 @@
             </div>
           </div>
           <div class="f-group">
+            <div class="f-label">Toilets</div>
+            <div class="chips" id="filToilets">
+              <button data-val="any" class="active">any</button>
+              <button data-val="no">no toilets (bring one)</button>
+            </div>
+          </div>
+          <div class="f-group">
+            <div class="f-label">Vehicle</div>
+            <div class="chips" id="filFourwd">
+              <button data-val="any" class="active">any</button>
+              <button data-val="yes">4WD needed</button>
+            </div>
+          </div>
+          <div class="f-group">
             <div class="f-label">Minimum rating</div>
             <div class="stars-edit" id="filRating"></div>
           </div>
-          <button id="clearFilters" class="btn ghost small">Clear filters</button>
         </div>
+
         <div class="sort-row" id="sortRow">
-          <span class="sort-lab">Sort:</span>
+          <span class="sort-lab">Sort</span>
           <button data-sort="dist" class="active">nearest</button>
           <button data-sort="drive">shortest drive</button>
           <button data-sort="rating">best rating</button>
+          <button data-sort="name">A–Z</button>
         </div>
         <div class="results-head" id="resultsCount"></div>
         <div id="results" class="results"></div>
 
-        <div class="backup">
-          <div class="f-label">Backup</div>
-          <p class="backup-hint">Spots are saved on this device only. The app keeps a few automatic snapshots as a safety net, but exporting a backup file now and then is still the safest.</p>
-          <div class="backup-btns">
-            <button id="exportBtn" class="btn ghost small">⬇️ Export backup</button>
-            <button id="importBtn" class="btn ghost small">⬆️ Import backup</button>
+        <div class="card-box">
+          <h3>💾 Backup</h3>
+          <p class="hint">Spots are saved on this phone only. The app keeps a few automatic snapshots, but saving a backup file now and then is the safest.</p>
+          <div class="btn-row">
+            <button id="exportBtn" class="btn ghost small">⬆️ Save backup</button>
+            <button id="importBtn" class="btn ghost small">⬇️ Load backup</button>
           </div>
-          <div class="backup-btns" style="margin-top:10px">
+          <div class="btn-row" style="margin-top:10px">
             <button id="restoreBtn" class="btn ghost small">🕓 Restore auto-snapshot</button>
           </div>
           <input id="importFile" type="file" accept=".json,application/json" class="hidden" />
         </div>
-        <div class="ver">Camping Map v4.1 — road distances, trips &amp; more</div>
+
+        <div class="card-box">
+          <h3>📴 Offline maps</h3>
+          <p class="hint">Areas saved with “Save map offline” on a spot. They still draw with no reception.</p>
+          <div id="offList" class="off-list"></div>
+        </div>
+        <div class="ver">Camping Map v5</div>
       </section>
 
       <!-- ===================== TRIPS TAB ===================== -->
       <section id="view-trips" class="view">
-        <div class="trips-head">
-          <h2>Trips</h2>
-          <button id="tripAddBtn" class="trip-add">＋ Plan a trip</button>
+        <div class="page-head">
+          <div><h2>Trips</h2><p id="tripsSub"></p></div>
+          <button id="tripAddBtn" class="pill-btn">＋ Plan a trip</button>
         </div>
         <div id="tripsBody"></div>
       </section>
@@ -537,13 +185,16 @@
     <nav class="tabbar">
       <button class="tab active" data-tab="map"><span class="ico">🗺️</span>Map</button>
       <button class="tab" data-tab="search"><span class="ico">🔍</span>Search</button>
-      <button class="tab" data-tab="trips"><span class="ico">⛺</span>Trips</button>
+      <button class="tab" data-tab="trips"><span class="ico">⛺</span>Trips<span id="tripsDot" class="dot hidden"></span></button>
     </nav>
   </div>
 
+  <!-- ===================== SPOT CARD (slides up) ===================== -->
+  <div id="spotSheet" role="dialog" aria-modal="false" aria-label="Spot details"></div>
+
   <!-- ===================== ADD / EDIT FORM ===================== -->
   <div id="formOverlay" class="overlay hidden">
-    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="formTitle">
+    <div class="sheet" id="formSheet" role="dialog" aria-modal="true" aria-labelledby="formTitle">
       <div class="sheet-grip" id="sheetGrip">
         <div class="sheet-grab"></div>
         <h2 id="formTitle">Add a spot</h2>
@@ -576,7 +227,6 @@
           <button type="button" data-val="Want to go">Want to go</button>
         </div>
       </div>
-
       <div class="fld"><span>Dogs allowed</span>
         <div class="seg" id="fDogs">
           <button type="button" data-val="yes">Yes</button>
@@ -584,7 +234,6 @@
           <button type="button" data-val="unsure">Unsure</button>
         </div>
       </div>
-
       <div class="fld"><span>Toilets</span>
         <div class="seg" id="fToilets">
           <button type="button" data-val="yes">Yes</button>
@@ -592,7 +241,6 @@
           <button type="button" data-val="unsure">Unsure</button>
         </div>
       </div>
-
       <div class="fld"><span>4WD needed to get there?</span>
         <div class="seg" id="fFourwd">
           <button type="button" data-val="yes">Yes</button>
@@ -600,7 +248,6 @@
           <button type="button" data-val="unsure">Unsure</button>
         </div>
       </div>
-
       <div class="fld"><span>Cost</span>
         <div class="seg" id="fCost">
           <button type="button" data-val="free">Free</button>
@@ -608,22 +255,18 @@
           <button type="button" data-val="unsure">Unsure</button>
         </div>
       </div>
-
       <label class="fld"><span>Website / booking link (optional)</span>
         <input id="fLink" type="url" placeholder="https://…" autocomplete="off" inputmode="url" />
       </label>
-
       <div class="fld"><span>Rating (for places you've been)</span>
         <div class="stars-edit" id="fRating"></div>
       </div>
-
       <div class="fld"><span>Drive time from home</span>
         <div class="coords">
           <label>Hours<input id="fDriveH" type="number" inputmode="numeric" min="0" placeholder="e.g. 1" /></label>
           <label>Minutes<input id="fDriveM" type="number" inputmode="numeric" min="0" max="59" placeholder="e.g. 30" /></label>
         </div>
       </div>
-
       <label class="fld"><span>Notes (facilities, cost, best season, bookings…)</span>
         <textarea id="fNotes" rows="3" placeholder="Anything worth remembering"></textarea>
       </label>
@@ -636,14 +279,32 @@
     </div>
   </div>
 
-  <!-- ===================== WEATHER SHEET ===================== -->
+  <!-- ===================== WEATHER ===================== -->
   <div id="wxOverlay" class="overlay hidden">
     <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="wxTitle">
       <div class="sheet-grab"></div>
       <h2 id="wxTitle">Weather</h2>
       <div id="wxSub" class="wx-sub"></div>
+      <div id="wxSun" class="wx-sun"></div>
       <div id="wxBody"></div>
       <div class="form-actions"><button id="wxClose" class="btn ghost">Close</button></div>
+    </div>
+  </div>
+
+  <!-- ===================== WEEKEND PICKS ===================== -->
+  <div id="wkOverlay" class="overlay hidden">
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="wkTitle">
+      <div class="sheet-grab"></div>
+      <h2 id="wkTitle">☀️ Best this weekend</h2>
+      <div id="wkSub" class="wx-sub"></div>
+      <div class="chips wk-chips" id="wkDrive">
+        <button data-min="120">within 2 hrs</button>
+        <button data-min="180" class="active">within 3 hrs</button>
+        <button data-min="240">within 4 hrs</button>
+        <button data-min="Infinity">any distance</button>
+      </div>
+      <div id="wkBody"></div>
+      <div class="form-actions"><button id="wkClose" class="btn ghost">Close</button></div>
     </div>
   </div>
 
@@ -672,12 +333,30 @@
     </div>
   </div>
 
+  <!-- ===================== PACKING LIST ===================== -->
+  <div id="packOverlay" class="overlay hidden">
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="packTitle">
+      <div class="sheet-grab"></div>
+      <h2 id="packTitle">Packing list</h2>
+      <div id="packProg" class="pack-prog"></div>
+      <div id="packList" class="pack-list"></div>
+      <div class="pack-add">
+        <input id="packInput" type="text" placeholder="Add something…" autocomplete="off" />
+        <button id="packAdd">Add</button>
+      </div>
+      <div class="form-actions">
+        <button id="packReset" class="btn ghost small">Untick all</button>
+        <button id="packClose" class="btn primary">Done</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ===================== SNAPSHOT RESTORE ===================== -->
   <div id="snapOverlay" class="overlay hidden">
     <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="snapTitle">
       <div class="sheet-grab"></div>
       <h2 id="snapTitle">Restore a snapshot</h2>
-      <p class="backup-hint">The app quietly keeps a copy of your spots most days. Restoring swaps your current data for the snapshot — a safety copy of right now is taken first, so you can change your mind.</p>
+      <p class="hint">The app quietly keeps a copy of your spots most days. Restoring swaps your current data for the snapshot — a safety copy of right now is taken first, so you can change your mind.</p>
       <div id="snapList" class="snap-list"></div>
       <div class="form-actions"><button id="snapClose" class="btn ghost">Close</button></div>
     </div>
@@ -687,8 +366,8 @@
   <div id="importOverlay" class="overlay hidden">
     <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="impTitle">
       <div class="sheet-grab"></div>
-      <h2 id="impTitle">Import backup</h2>
-      <p class="backup-hint" id="impSummary"></p>
+      <h2 id="impTitle">Load backup</h2>
+      <p class="hint" id="impSummary"></p>
       <div class="form-actions" style="flex-direction:column">
         <button id="impMerge" class="btn primary">➕ Merge into my spots</button>
         <button id="impReplace" class="btn danger">♻️ Replace everything</button>
@@ -697,7 +376,6 @@
     </div>
   </div>
 
-  <!-- Pick-location banner -->
   <div id="pickBanner" class="hidden">
     <span>Tap the map where the spot is 👇</span>
     <button id="pickCancel">Cancel</button>
@@ -705,1687 +383,10 @@
 
   <div id="toast"></div>
 
-  <!-- ===== Leaflet library ===== -->
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
-          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
-          crossorigin=""></script>
-  <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"
-          crossorigin=""></script>
-
-  <script>
-  (function(){
-    'use strict';
-
-    /* =======================================================================
-       HOME LOCATION  —  CHANGE THESE TWO NUMBERS to your real home address.
-       Currently set to Allambie Heights, Sydney.
-       (Find coordinates by right-clicking your house in Google Maps.)
-       ======================================================================= */
-    const HOME = { lat: -33.770, lng: 151.252 };
-
-    /* =======================================================================
-       DAD'S CAMPING SPOTS — re-verified June 2026 (coordinates, dogs,
-       toilets, 4WD access, drive time from Allambie Heights, notes).
-       All set to 'Want to go' with no rating; flip any to 'Been there' in the app.
-       Where a detail couldn't be confirmed it's marked 'unsure' — worth a
-       final check before booking. Anything here can be edited/deleted in the app.
-       ======================================================================= */
-    const SEED_SPOTS = [
-      { name:"Bretti Reserve", drive:195, lat:-31.9355, lng:151.9466, dogs:"yes", toilets:"yes", fourwd:"unsure",
-        notes:"Free riverside council reserve on the Barnard River off Thunderbolts Way (north of Gloucester) with drop toilets. Main area 2WD; river crossings to some sites need 4WD after rain." },
-      { name:"Lani's Island (Wallis Lake)", drive:240, lat:-32.0600, lng:152.5300, dogs:"unsure", toilets:"yes", fourwd:"no",
-        notes:"Low-key MidCoast Council bush camping reserve on Wallis Lake near Coomba Park. Pet policy unclear — check with council before bringing dogs." },
-      { name:"Sunny Corner State Forest", drive:150, lat:-33.4570, lng:149.9060, dogs:"yes", toilets:"unsure", fourwd:"unsure",
-        notes:"Free dispersed State Forest bush camping between Lithgow and Bathurst. Dogs allowed on lead; 4WD recommended on forest roads in wet weather." },
-      { name:"The Pines (Watagans)", drive:90, lat:-33.0389, lng:151.3286, dogs:"no", toilets:"yes", fourwd:"no",
-        notes:"NPWS picnic/camping area in Watagan National Park with composting toilets. No dogs (national park); reached via unsealed George Downes Drive (2WD in the dry)." },
-      { name:"Bridle Track (Bathurst to Hill End)", drive:210, lat:-33.0500, lng:149.6000, dogs:"unsure", toilets:"no", fourwd:"yes",
-        notes:"Historic 4WD route Bathurst to Hill End along the Macquarie River with river crossings and steep sections. Bush camps have no facilities; 4WD required." },
-      { name:"Wingello State Forest", drive:130, lat:-34.7109, lng:150.0761, dogs:"yes", toilets:"yes", fourwd:"no",
-        notes:"Sparrow Hill campground in Wingello State Forest (Southern Highlands) has a long-drop toilet and allows dogs on lead. Main access 2WD via Sparrow Hill Road." },
-      { name:"Dobbie Rim", drive:165, lat:-32.1730, lng:151.6900, dogs:"yes", toilets:"no", fourwd:"unsure",
-        notes:"Free bush camp in Chichester State Forest south of Barrington Tops with no facilities. Dogs permitted (state forest); 4WD recommended in wet weather." },
-      { name:"Wee Jasper", drive:320, lat:-35.2050, lng:148.6620, dogs:"yes", toilets:"yes", fourwd:"no",
-        notes:"Multiple reserves (e.g. Billy Grace) on the Goodradigbee River near Burrinjuck Dam with pit toilets. Dogs generally allowed on lead; 2WD accessible." },
-      { name:"Glenworth Valley", drive:65, lat:-33.4244, lng:151.2030, dogs:"yes", toilets:"yes", fourwd:"no",
-        notes:"Private 3,000-acre adventure park at Peats Ridge with amenity blocks (toilets/showers); horse riding, kayaking, abseiling. Dogs typically permitted on lead; 2WD sealed access." },
-      { name:"Mulla Villa (Wollombi)", drive:95, lat:-32.9203, lng:151.1327, dogs:"yes", toilets:"yes", fourwd:"no",
-        notes:"Hipcamp/private farm-stay near Wollombi offering riverside bush camping with basic eco toilets. Dog-friendly on lead; 2WD access." },
-      { name:"Camp on Hunter (Elderslie)", drive:110, lat:-32.6500, lng:151.3500, dogs:"yes", toilets:"no", fourwd:"no",
-        notes:"Hipcamp riverfront camping on the Hunter River near Branxton/Elderslie. Pets typically allowed per host; bring your own toilet; 2WD access." },
-      { name:"Casuarina / Turpentine (Watagans)", drive:95, lat:-33.0947, lng:151.3631, dogs:"yes", toilets:"unsure", fourwd:"unsure",
-        notes:"Free dispersed camping areas in Olney State Forest (Watagans) managed by Forestry Corporation. Dogs allowed on lead; facilities and 4WD need vary by site." },
-      { name:"Mungo Brush (Myall Lakes)", drive:200, lat:-32.4950, lng:152.3090, dogs:"no", toilets:"yes", fourwd:"no",
-        notes:"NPWS campground in Myall Lakes National Park on the lake shore with non-flush toilets. No dogs (national park); 2WD via Mungo Brush Road in dry conditions." },
-      { name:"Waymakers Rest (Moonan Brook)", drive:190, lat:-32.2300, lng:151.2200, dogs:"yes", toilets:"unsure", fourwd:"no",
-        notes:"Private Hipcamp property in the Moonan Brook valley near Barrington Tops/Upper Hunter. Private land so dogs generally permitted on lead; facilities not clearly confirmed." },
-      { name:"Wangi Wangi (Lake Macquarie)", drive:95, lat:-33.1237, lng:151.6077, dogs:"yes", toilets:"yes", fourwd:"no",
-        notes:"Lake Macquarie City Council holiday park on Wangi Point with powered/unpowered sites, cabins, camp kitchen and amenities. Pet-friendly on sites in off-peak periods." },
-      { name:"Del Rio (Wisemans Ferry)", drive:85, lat:-33.3860, lng:150.8930, dogs:"yes", toilets:"yes", fourwd:"no",
-        notes:"Waterfront holiday park on the Hawkesbury River at Wisemans Ferry with grass camping, amenities blocks, pool and boat ramp. Dogs permitted on sites by prior arrangement." },
-      { name:"Wanderlust Retreat (Putty)", drive:150, lat:-32.9500, lng:150.7300, dogs:"yes", toilets:"yes", fourwd:"no",
-        notes:"Eco retreat in a rural valley between Yengo and Wollemi National Parks along Putty Road offering bush camping/glamping. Pet-friendly with basic eco amenities." },
-      { name:"Tiona (Wallis Lake)", drive:240, lat:-32.2061, lng:152.4994, dogs:"yes", toilets:"yes", fourwd:"no",
-        notes:"BIG4 holiday park at Tiona on The Lakes Way beside Wallis Lake near Pacific Palms. Camping, cabins, full amenities; pet-friendly sites by arrangement in off-peak." },
-      { name:"Turon Gates", drive:230, lat:-33.1000, lng:149.7800, dogs:"yes", toilets:"yes", fourwd:"unsure",
-        notes:"Private eco-retreat on the Turon River west of Sofala with riverside camping and cabins. Dogs permitted; pit/long-drop toilets; unsealed access best in dry (4WD recommended after rain)." },
-      { name:"Honeymoon Bay (Jervis Bay)", drive:210, lat:-35.0667, lng:150.8917, dogs:"no", toilets:"yes", fourwd:"no",
-        notes:"Basic seasonal campground on Defence land (Beecroft Weapons Range) on the northern shore of Jervis Bay. Access only when range is open; pit toilets; no pets." },
-      { name:"Dunns Swamp (Ganguddy)", drive:240, lat:-32.7928, lng:149.9606, dogs:"no", toilets:"yes", fourwd:"no",
-        notes:"NPWS campground on the Cudgegong River in Wollemi National Park near Rylstone. Non-flush toilets, picnic tables, fire rings; bookings required. No dogs (national park)." },
-      { name:"BIG4 Nelligen", drive:250, lat:-35.6415, lng:150.1467, dogs:"yes", toilets:"yes", fourwd:"no",
-        notes:"BIG4 holiday park at Nelligen on the Clyde River (~10 km north of Batemans Bay). Camping, cabins, full amenities; pet-friendly sites by prior arrangement." },
-      { name:"K'gari (Fraser Island) (QLD)", drive:750, lat:-25.4500, lng:153.0500, dogs:"no", toilets:"yes", fourwd:"yes",
-        notes:"World's largest sand island — beach camping via barge from Inskip Point. 4WD essential (no sealed roads); dingo-safe food storage required; dogs prohibited. Designated campgrounds (Central Station, Waddy Point…) have toilets, remote beach zones don't." },
-      { name:"Bribie Island (QLD)", drive:630, lat:-26.9280, lng:153.1870, dogs:"no", toilets:"unsure", fourwd:"yes",
-        notes:"Bribie Island Recreation Area — 4WD beach camping along Ocean Beach north of Woorim (vehicle access permit + camping permit required). Dogs prohibited in the recreation area; limited facilities at the designated camping zones." },
-      { name:"Mann River", drive:420, lat:-29.7000, lng:152.3000, dogs:"no", toilets:"yes", fourwd:"unsure",
-        notes:"Free NPWS riverside campground in Mann River Nature Reserve off the Gwydir Highway between Glen Innes and Grafton. Non-flush toilets; no bookings; dogs prohibited; unsealed access (4WD advised after rain)." },
-      { name:"Swans Crossing", drive:200, lat:-32.2853, lng:151.5707, dogs:"yes", toilets:"yes", fourwd:"unsure",
-        notes:"Free Forestry Corporation campground in Chichester State Forest near Dungog beside the Telegherry/Williams River. Drop toilets, picnic tables; dogs on lead; unsealed access (4WD advised in wet)." },
-      { name:"Macquarie Woods (Oberon)", drive:180, lat:-33.7260, lng:149.7860, dogs:"yes", toilets:"unsure", fourwd:"no",
-        notes:"Forestry arboretum/reserve on Duckmaloi Road ~9 km west of Oberon with open forest walking tracks and informal bush camping. State forest so dogs on lead; minimal facilities (carry own water)." },
-      { name:"Mill Creek (Dharug NP)", drive:80, lat:-33.3767, lng:150.9700, dogs:"no", toilets:"yes", fourwd:"no",
-        notes:"Bush campground in Dharug National Park near Wisemans Ferry with pit toilets, picnic tables and barbecues. No dogs (national park); reached via unsealed Mill Creek Road (2WD OK in dry)." },
-      { name:"Hawkesbury River Rural Campground", drive:85, lat:-33.4150, lng:150.8750, dogs:"yes", toilets:"yes", fourwd:"no",
-        notes:"Council-managed riverfront free camp at Lower Portland on the Hawkesbury River with toilets, picnic tables and boat ramp. Pets on leash permitted; 72-hr max stay." },
-      { name:"Coorongooba (Capertee)", drive:190, lat:-33.1456, lng:150.2714, dogs:"no", toilets:"yes", fourwd:"yes",
-        notes:"Bush campground on the Capertee River at Glen Davis in Wollemi NP with pit toilets and fire rings. No dogs (national park); access via rough unsealed roads and creek crossings, 4WD recommended." },
-      { name:"Point Plomer", drive:230, lat:-31.2833, lng:152.9167, dogs:"no", toilets:"yes", fourwd:"no",
-        notes:"Beachside campground in Limeburners Creek NP north of Port Macquarie with non-flush toilets, picnic tables and wood BBQs. No dogs (national park); unsealed Point Plomer Road (2WD OK in dry)." },
-      { name:"Diamond Head (Crowdy Bay)", drive:215, lat:-31.6603, lng:152.8095, dogs:"no", toilets:"yes", fourwd:"no",
-        notes:"Coastal campground near Laurieton in Crowdy Bay NP with pit toilets, picnic tables and BBQs. No dogs (national park); 2WD accessible via Diamond Head Road." },
-      { name:"Nelson Bay (Port Stephens)", drive:165, lat:-32.7000, lng:152.1650, dogs:"yes", toilets:"yes", fourwd:"no",
-        notes:"Beachside holiday park at Nelson Bay, Port Stephens, with full amenities and powered sites. Select pet-friendly cabins/sites available (dogs on leash, conditions apply)." },
-      { name:"Settlers Arms (St Albans)", drive:85, lat:-33.2870, lng:150.9460, dogs:"yes", toilets:"yes", fourwd:"no",
-        notes:"Historic 1830s sandstone pub with country rooms in St Albans, Macdonald Valley. Pub accommodation (not a bush camp); dogs generally welcome at the inn." },
-      { name:"Crescent Head", drive:240, lat:-31.1390, lng:152.9690, dogs:"yes", toilets:"yes", fourwd:"no",
-        notes:"Coastal holiday park beside Killick Creek at Crescent Head with full amenities and powered/unpowered sites. Famous point break; pet-friendly sites offered (on leash, conditions apply)." },
-      { name:"Turon River campsite", drive:190, lat:-33.0500, lng:149.8500, dogs:"no", toilets:"yes", fourwd:"yes",
-        notes:"Gold-country bush camping along the Turon River near Sofala (The Diggings) within Turon NP. Unbridged river crossings on unsealed tracks make 4WD advisable; basic pit toilets at some sites. No dogs (national park)." },
-      { name:"Gillards (Crowdy Bay)", drive:210, lat:-31.6500, lng:152.7300, dogs:"no", toilets:"yes", fourwd:"no",
-        notes:"Bush campground in southern Crowdy Bay NP near Kew among banksia forest with non-flush toilets, picnic tables and wood BBQs. No dogs (national park); 2WD via unsealed gravel roads in dry weather." },
-      { name:"Termeil Point (Meroo NP)", drive:205, lat:-35.5500, lng:150.3900, dogs:"no", toilets:"yes", fourwd:"no",
-        notes:"Beachside campground in Meroo NP south of Bawley Point/Ulladulla with pit toilets, picnic tables and BBQs. No dogs (national park); access via unsealed Termeil Point Road (2WD OK in dry)." },
-      { name:"Pine Gums (Goulburn)", drive:185, lat:-34.8300, lng:149.8000, dogs:"yes", toilets:"unsure", fourwd:"yes",
-        notes:"Private bush camping on a working grazing property near Windellama (Hipcamp), Southern Tablelands. 4x4 recommended especially in wet weather; limited facilities; dogs generally permitted." },
-      { name:"Bahwidgee (Tumut River)", drive:300, lat:-35.5800, lng:148.2500, dogs:"yes", toilets:"yes", fourwd:"no",
-        notes:"Free riverfront reserve camping on the Tumut River (Snowy Mountains Highway between Tumut and Talbingo) with pit toilets, picnic tables and fire rings. Pet-friendly; 2WD OK in dry weather." },
-      { name:"Bungonia", drive:170, lat:-34.7756, lng:150.0244, dogs:"no", toilets:"yes", fourwd:"no",
-        notes:"Bungonia Creek campground in Bungonia National Park near Marulan — deep slot canyon and caves. Non-flush toilets, picnic tables, wood fireplaces. No dogs (national park); unsealed Lookdown Road but 2WD OK in the dry." },
-      { name:"Wollondilly River Station", drive:175, lat:-34.0500, lng:149.7800, dogs:"yes", toilets:"yes", fourwd:"no",
-        notes:"Working cattle property on the Wollondilly River near Pejar/Goulburn (Hipcamp) with riverside bush camping and drop toilets. Dogs allowed on lead around livestock; mostly dirt access but 2WD reachable." },
-      { name:"Camp Treachery (Seal Rocks)", drive:210, lat:-32.4473, lng:152.5322, dogs:"no", toilets:"no", fourwd:"yes",
-        notes:"Bush camp at Number One/Treachery Beach near Seal Rocks within Myall Lakes NP. No facilities (bring your own toilet); 4WD recommended for the rough/sandy final access; dogs prohibited. (A separate private 'Treachery Camp' nearby is dog-friendly with facilities — verify which you mean.)" },
-      { name:"Bermagui", drive:360, lat:-36.4234, lng:150.0718, dogs:"yes", toilets:"yes", fourwd:"no",
-        notes:"Bermagui North Oval is a low-cost council camping area on the Bermagui River, Bega Valley. Toilets, water and nearby dump point; dogs allowed on lead; 2WD sealed access." },
-      { name:"Manning River (Barrington Tops SF)", drive:270, lat:-32.1000, lng:151.5000, dogs:"yes", toilets:"no", fourwd:"unsure",
-        notes:"Dispersed riverside bush camping along the upper Manning River in Barrington Tops State Forest (eastern side via Forest Way). No formal facilities; dogs allowed on lead (state forest); 4WD recommended in wet weather." },
-      { name:"Camp Cobark (Barrington)", drive:250, lat:-31.9000, lng:151.6500, dogs:"unsure", toilets:"no", fourwd:"no",
-        notes:"Free bush camp on the Cobark River ~35 km west of Gloucester, gateway to Barrington Tops. No facilities (self-sufficient); river access; 2WD OK in dry. Dog rules depend on tenure (mix of NP/state forest/private) — check before bringing pets." },
-      { name:"Ganyamalbaa (Worimi / Stockton)", drive:170, lat:-32.7800, lng:152.0600, dogs:"no", toilets:"unsure", fourwd:"yes",
-        notes:"Bush campground in the Worimi Conservation Lands (Stockton sand dunes) near Anna Bay, Port Stephens. 4WD and beach vehicle permit required; dogs prohibited; minimal facilities (possible pit toilet)." },
-      { name:"Potato Point", drive:330, lat:-36.1880, lng:150.1080, dogs:"no", toilets:"yes", fourwd:"no",
-        notes:"Potato Point campground in Eurobodalla National Park ~20 min south of Bodalla. Pit/composting toilets, picnic tables and BBQs behind the foredune with beach access. No dogs (national park); 2WD accessible." },
-      { name:"Lake Lyell (Lithgow)", drive:140, lat:-33.4970, lng:150.0150, dogs:"yes", toilets:"yes", fourwd:"no",
-        notes:"Lake Lyell Recreation Area near Lithgow; powered and unpowered camping on the western shore with flush toilets, hot showers and boat ramp. Dogs allowed on lead; 2WD sealed access." },
-      { name:"Micalong Creek (Wee Jasper)", drive:380, lat:-35.2960, lng:148.6780, dogs:"yes", toilets:"no", fourwd:"yes",
-        notes:"Micalong Swamp is a free bush camp in Brindabella State Forest near Wee Jasper. No facilities (self-sufficient); dogs allowed on lead (state forest); 4WD strongly recommended for the unsealed/rutted forest access roads." },
-      { name:"Coolendel", drive:170, lat:-34.8300, lng:150.4800, dogs:"unsure", toilets:"yes", fourwd:"no",
-        notes:"Bush campground on the Shoalhaven River ~20 km west of Nowra via Yalwal Road. Basic non-flush toilets, river access, unpowered. Dog rules unclear (adjoins NP/SCA boundaries) — check with Shoalhaven Council/NPWS." },
-      { name:"Bendeela (Kangaroo Valley)", drive:140, lat:-34.7275, lng:150.4822, dogs:"unsure", toilets:"yes", fourwd:"no",
-        notes:"Bendeela Recreation Area on the Kangaroo River (WaterNSW-managed catchment) near Kangaroo Valley. Free riverside camping famous for wombats; toilets and picnic tables, no power. Dog status conflicting across sources — verify with WaterNSW." },
-      { name:"Bents Basin", drive:85, lat:-33.8847, lng:150.6286, dogs:"no", toilets:"yes", fourwd:"no",
-        notes:"Bents Basin State Conservation Area near Wallacia on the Nepean River — deep swimming waterhole with grassy car-camping, pit toilets. No dogs (NPWS-managed SCA); reached by sealed road." },
-      { name:"Patonga", drive:60, lat:-33.5517, lng:151.2690, dogs:"yes", toilets:"yes", fourwd:"no",
-        notes:"Council-run Patonga camping ground at the mouth of Broken Bay (Hawkesbury River meets sea) with toilet/shower amenities block, powered and unpowered sites. Dogs permitted on lead; sealed access via Woy Woy." },
-      { name:"Riverside Rest (near Yamba)", drive:410, lat:-29.4300, lng:153.3600, dogs:"yes", toilets:"yes", fourwd:"no",
-        notes:"Private riverside Hipcamp property near Yamba on the far north coast offering secluded grassy riverbank sites with a composting toilet. Pet-friendly; suits self-sufficient campers." },
-      { name:"Bonnie Vale (Royal NP)", drive:75, lat:-34.0730, lng:151.1615, dogs:"no", toilets:"yes", fourwd:"no",
-        notes:"Bonnie Vale campground in Royal National Park near Bundeena (Jibbon Beach). Non-flush toilets, cold showers, picnic tables; 2WD car-based camping. No dogs (national park); book ahead." },
-      { name:"Blueys Beach (Pacific Palms)", drive:215, lat:-32.4378, lng:152.5243, dogs:"yes", toilets:"yes", fourwd:"no",
-        notes:"Blueys Beach Holiday Park (Reflections) at Pacific Palms — beachfront holiday park with full amenities block (toilets/showers/laundry). Dogs generally allowed on sites off-peak; sealed 2WD access." },
-      { name:"Cudgegong Waters Park", drive:210, lat:-32.5600, lng:149.9800, dogs:"yes", toilets:"yes", fourwd:"unsure",
-        notes:"Bush camping reserve on Windamere Dam ~30 km SE of Mudgee. Pet-friendly; pit toilets, boat ramp. Unsealed access is 2WD in the dry but can become rough/boggy after rain (4WD advisable then)." },
-      { name:"Belmont Wetlands", drive:115, lat:-33.0250, lng:151.6800, dogs:"unsure", toilets:"yes", fourwd:"yes",
-        notes:"Belmont Wetlands State Park on Lake Macquarie — primitive beachfront camping on Nine Mile Beach requiring 4WD beach access. Long-drop toilets, no showers; dogs restricted in the conservation zone but permitted on the beach/camp on lead (confirm with Trust)." },
-      { name:"Glen Davis", drive:165, lat:-33.1372, lng:149.9669, dogs:"yes", toilets:"yes", fourwd:"no",
-        notes:"Free informal campground among the ruins of the historic Glen Davis shale oil works in the Capertee Valley (premier birdwatching area). Not a national park so dogs allowed; pit toilets; 2WD via Glen Davis Road (can deteriorate after rain)." },
-      { name:"Lake Glenbawn (Scone)", drive:225, lat:-32.0900, lng:150.9300, dogs:"yes", toilets:"yes", fourwd:"no",
-        notes:"Lake Glenbawn State Park near Scone (Upper Hunter) — main campgrounds like Townsley Park have flush toilets/showers and sealed 2WD access. Dogs on lead permitted; separate 4WD-only bush tracks exist but aren't required to reach the main campground." },
-      { name:"The Ruins (Myall Lakes)", drive:145, lat:-32.6520, lng:152.1930, dogs:"no", toilets:"yes", fourwd:"no",
-        notes:"The Ruins campground in Myall Lakes National Park south of Hawks Nest near Bennett Beach. Toilets, cold showers, picnic tables, gas BBQs; 2WD via Mungo Brush Road (some unsealed sections). No dogs (national park)." },
-      { name:"BarraCrab (Karuah)", drive:140, lat:-32.6564, lng:151.9637, dogs:"yes", toilets:"yes", fourwd:"no",
-        notes:"BarraCrab Tourist Park (caravan park) on the Karuah River at Karuah — amenities block with toilets/showers, camp kitchen, boat ramp. Dogs generally allowed on sites; sealed 2WD access off the Pacific Highway." },
-      { name:"Blackheath Glen (Megalong Valley)", drive:100, lat:-33.6403, lng:150.2878, dogs:"yes", toilets:"yes", fourwd:"no",
-        notes:"Blackheath Glen Tourist Park on the Great Western Highway in Blackheath overlooking the Megalong Valley — private holiday park (not NP) with amenities block. Dogs allowed on selected sites by prior arrangement; sealed 2WD access." },
-      { name:"Depot Beach (Murramarang)", drive:210, lat:-35.7555, lng:150.3229, dogs:"no", toilets:"yes", fourwd:"no",
-        notes:"Depot Beach campground in Murramarang National Park ~20 km N of Batemans Bay. Toilets, cold showers, picnic tables/wood BBQs; abundant kangaroos. No dogs (national park); sealed 2WD access via Depot Beach Road." },
-      { name:"Knorrit Flat Riverside Camp", drive:290, lat:-31.9036, lng:151.9886, dogs:"no", toilets:"yes", fourwd:"unsure",
-        notes:"Basic bush campground in Nowendoc National Park on the Nowendoc River (upper Manning Valley, west of Taree) with pit toilets, picnic tables and fireplaces. No dogs (national park); access via gravel roads with a possible creek ford — check conditions." },
-      { name:"Anchorage Park (Urunga)", drive:330, lat:-30.5136, lng:153.0169, dogs:"yes", toilets:"yes", fourwd:"no",
-        notes:"Pet-friendly beachfront holiday/caravan park at Urunga (near Coffs Harbour) where the Bellinger and Kalang rivers meet the ocean. Full amenities blocks, camp kitchen, laundry and powered/unpowered sites." },
-      { name:"Freemans (Watagans)", drive:110, lat:-32.9760, lng:151.3580, dogs:"no", toilets:"yes", fourwd:"no",
-        notes:"NPWS-managed forest campground in Watagans National Park on the Watagan Range among tall eucalypts. Non-flush toilets, picnic tables, fire rings; reached via unsealed forest roads (2WD in dry weather). No dogs (national park)." },
-      { name:"Hat Head", drive:300, lat:-31.0497, lng:153.0431, dogs:"no", toilets:"yes", fourwd:"no",
-        notes:"Main campground in Hat Head National Park (between Kempsey and South West Rocks) near the village. Non-flush toilets, picnic tables, barbecues; sealed 2WD access to campground (4WD only for designated beach driving). No dogs (national park)." },
-      { name:"Jones Bridge Reserve (Tumut)", drive:310, lat:-35.1426, lng:148.7079, dogs:"yes", toilets:"yes", fourwd:"no",
-        notes:"Riverside bush camping reserve near Wee Jasper (Goodradigbee area, Snowy Valleys) with drop toilet, picnic tables and fire pits. Unsealed access, 2WD fine in dry; trout fishing. (Well-documented reserve sits at Wee Jasper rather than directly at Tumut.)" },
-      { name:"The Last Post (Colo)", drive:90, lat:-33.4500, lng:150.6500, dogs:"yes", toilets:"unsure", fourwd:"unsure",
-        notes:"Private Hipcamp farm/bush camping in the Colo Valley (near Colo Heights) offering secluded off-grid sites on rural land. Specific amenities and access confirmed with the host at booking." },
-      { name:"Shady Acres (Colo River)", drive:85, lat:-33.1300, lng:150.6500, dogs:"yes", toilets:"yes", fourwd:"no",
-        notes:"Riverside campground on the Colo River off Putty Road (Upper Colo, near Wollemi NP). Grassy shaded sites, basic pit/long-drop toilets, picnic tables, fire pits; 2WD/caravan accessible in dry weather, rough after rain." },
-      { name:"Mystical Mountain (Mangrove Mountain)", drive:65, lat:-33.2700, lng:151.1800, dogs:"yes", toilets:"unsure", fourwd:"yes",
-        notes:"Private Hipcamp bush camping property at Mangrove Mountain on the Central Coast hinterland with elevated hilltop sites and valley views. Access via rough unsealed track requiring a 4WD/high-clearance vehicle, especially after rain; dogs welcome." },
-      { name:"Canoelands Valley", drive:70, lat:-33.5500, lng:150.9300, dogs:"unsure", toilets:"unsure", fourwd:"no",
-        notes:"Rural/orchard camping area in the Canoelands valley of the Hawkesbury hills (NW of Sydney, The Hills Shire), likely a private farm/Hipcamp-style site. Facilities and pet policy not verified for a single named campground — check before booking." },
-      { name:"Nevertime (Yarramalong)", drive:80, lat:-33.2700, lng:151.3000, dogs:"yes", toilets:"unsure", fourwd:"yes",
-        notes:"Private Hipcamp bushland site in the Yarramalong Valley (Central Coast hinterland). Access via a steep, rutted unsealed firetrail requiring a 4WD/AWD with good clearance, especially in wet weather; basic off-grid facilities; dogs welcome." },
-      { name:"Mellows Ridge (Calderwood)", drive:110, lat:-34.5656, lng:150.6392, dogs:"yes", toilets:"yes", fourwd:"unsure",
-        notes:"Private Hipcamp riverside camping property on farmland adjoining the Macquarie Rivulet near Calderwood/Shellharbour, close to Macquarie Pass NP. Composting/bush toilet; dogs on lead; rural unsealed access (4WD/AWD recommended after rain)." }
-    ];
-
-    /* =======================================================================
-       COST + BOOKING LINKS — researched July 2026 (web search, one pass each;
-       prices change, so treat as a guide). Matched to spots BY NAME, so
-       existing saved data gets these filled in without touching anything else.
-       cost: 'free' | 'paid' | 'unsure'
-       ======================================================================= */
-    const SPOT_INFO = {
-      "Bretti Reserve": { cost:"free", link:"https://www.midcoast.nsw.gov.au/Recreation/Find-a-Facility/Outdoor-Facilities/Bretti-Reserve" },
-      "Lani's Island (Wallis Lake)": { cost:"paid", link:"https://www.lanis.com.au/" },
-      "Sunny Corner State Forest": { cost:"free", link:"https://www.forestrycorporation.com.au/visit/forests/sunny-corner-state-forest" },
-      "The Pines (Watagans)": { cost:"free", link:"https://www.nationalparks.nsw.gov.au/camping-and-accommodation/campgrounds/the-pines-campground" },
-      "Bridle Track (Bathurst to Hill End)": { cost:"free", link:"https://www.bathurstregion.com.au/things-to-do/get-outdoors/four-wheel-driving-in-the-bathurst-region/the-bridle-track-4x4/" },
-      "Wingello State Forest": { cost:"free", link:"https://www.forestrycorporation.com.au/visit/forests/wingello-state-forest" },
-      "Dobbie Rim": { cost:"free", link:"https://www.forestrycorporation.com.au/visit/forests/chichester-telegherry" },
-      "Wee Jasper": { cost:"paid", link:"https://reflectionsholidays.com.au/parks/wee-jasper/camping/" },
-      "Glenworth Valley": { cost:"paid", link:"https://glenworth.com.au/" },
-      "Mulla Villa (Wollombi)": { cost:"paid", link:"https://www.hipcamp.com/en-AU/land/new-south-wales-mulla-villa-farm-r57hy6rz" },
-      "Camp on Hunter (Elderslie)": { cost:"paid", link:"https://www.hipcamp.com/en-AU/land/new-south-wales-camp-on-hunter-elderslie-6p0hpqr0" },
-      "Casuarina / Turpentine (Watagans)": { cost:"free", link:"https://www.forestrycorporation.com.au/visiting/forests/olney-state-forest" },
-      "Mungo Brush (Myall Lakes)": { cost:"paid", link:"https://www.nationalparks.nsw.gov.au/camping-and-accommodation/campgrounds/mungo-brush-campground" },
-      "Waymakers Rest (Moonan Brook)": { cost:"paid", link:"https://www.airbnb.com.au/rooms/1079238573271676042" },
-      "Wangi Wangi (Lake Macquarie)": { cost:"paid", link:"https://lakemacholidayparks.com.au/wangi-point-caravan-park/" },
-      "Del Rio (Wisemans Ferry)": { cost:"paid", link:"https://delrioresort.com.au/" },
-      "Wanderlust Retreat (Putty)": { cost:"paid", link:"https://wanderlustretreat.com.au/" },
-      "Tiona (Wallis Lake)": { cost:"paid", link:"https://tiona.com.au/" },
-      "Turon Gates": { cost:"paid", link:"https://www.turongates.com/camping" },
-      "Honeymoon Bay (Jervis Bay)": { cost:"paid", link:"https://www.defence.gov.au/about/locations-property/beecroft-weapons-range-peninsula" },
-      "Dunns Swamp (Ganguddy)": { cost:"paid", link:"https://www.nationalparks.nsw.gov.au/camping-and-accommodation/campgrounds/ganguddy-dunns-swamp-campground" },
-      "BIG4 Nelligen": { cost:"paid", link:"https://www.big4.com.au/caravan-parks/nsw/south-coast/nelligen-holiday-park" },
-      "K'gari (Fraser Island) (QLD)": { cost:"paid", link:"https://parks.qld.gov.au/parks/kgari-fraser/camping" },
-      "Bribie Island (QLD)": { cost:"paid", link:"https://parks.qld.gov.au/parks/bribie-island-recreation-area/camping" },
-      "Mann River": { cost:"free", link:"https://www.nationalparks.nsw.gov.au/camping-and-accommodation/campgrounds/mann-river-campground-and-picnic-area" },
-      "Swans Crossing": { cost:"free", link:"https://www.forestrycorporation.com.au/visit/forests/chichester-telegherry" },
-      "Macquarie Woods (Oberon)": { cost:"free", link:"https://www.nsw.gov.au/visiting-and-exploring-nsw/locations-and-attractions/macquarie-woods-recreation-area" },
-      "Mill Creek (Dharug NP)": { cost:"paid", link:"https://www.nationalparks.nsw.gov.au/camping-and-accommodation/campgrounds/mill-creek-campground" },
-      "Hawkesbury River Rural Campground": { cost:"paid", link:"https://www.hipcamp.com/en-AU/d/australia/new-south-wales/hawkesbury-river/camping/all" },
-      "Coorongooba (Capertee)": { cost:"paid", link:"https://www.nationalparks.nsw.gov.au/camping-and-accommodation/campgrounds/coorongooba-campground" },
-      "Point Plomer": { cost:"paid", link:"https://www.nationalparks.nsw.gov.au/camping-and-accommodation/campgrounds/point-plomer-campground" },
-      "Diamond Head (Crowdy Bay)": { cost:"paid", link:"https://www.nationalparks.nsw.gov.au/camping-and-accommodation/campgrounds/diamond-head-campground" },
-      "Nelson Bay (Port Stephens)": { cost:"paid", link:"https://www.beachsideholidays.com.au/" },
-      "Settlers Arms (St Albans)": { cost:"paid", link:"https://www.settlersarmsinn.com/" },
-      "Crescent Head": { cost:"paid", link:"https://www.macleayvalleycoastholidayparks.com.au/crescent-head/" },
-      "Turon River campsite": { cost:"paid", link:"https://www.nationalparks.nsw.gov.au/camping-and-accommodation/campgrounds/the-diggings-campground" },
-      "Gillards (Crowdy Bay)": { cost:"paid", link:"https://www.nationalparks.nsw.gov.au/camping-and-accommodation/campgrounds/gillards-campground" },
-      "Termeil Point (Meroo NP)": { cost:"paid", link:"https://www.nationalparks.nsw.gov.au/camping-and-accommodation/campgrounds/termeil-point-campground" },
-      "Pine Gums (Goulburn)": { cost:"paid", link:"https://www.hipcamp.com/en-AU/land/new-south-wales-pine-gums-via-goulburn-zwjhvyyq" },
-      "Bahwidgee (Tumut River)": { cost:"paid", link:"https://www.hipcamp.com/en-AU/land/new-south-wales-bahwidgee-on-tumut-river-mxvhr086" },
-      "Bungonia": { cost:"paid", link:"https://www.nationalparks.nsw.gov.au/camping-and-accommodation/campgrounds/bungonia-campground" },
-      "Wollondilly River Station": { cost:"paid", link:"https://directory.fullrangecamping.com.au/item/wollondilly-river-station-cg/" },
-      "Camp Treachery (Seal Rocks)": { cost:"paid", link:"https://www.treacherycamp.com.au/camping/" },
-      "Bermagui": { cost:"paid", link:"https://begavalley.nsw.gov.au/" },
-      "Manning River (Barrington Tops SF)": { cost:"free", link:"https://www.nsw.gov.au/visiting-and-exploring-nsw/locations-and-attractions/manning-river-barrington-tops-state-forest" },
-      "Camp Cobark (Barrington)": { cost:"paid", link:"https://www.campcobark.com.au/" },
-      "Ganyamalbaa (Worimi / Stockton)": { cost:"paid", link:"https://worimiconservationlands.com/camping/" },
-      "Potato Point": { cost:"paid", link:"https://www.nationalparks.nsw.gov.au/visit-a-park/parks/eurobodalla-national-park" },
-      "Lake Lyell (Lithgow)": { cost:"paid", link:"https://www.lakelyellrecreationpark.com.au/" },
-      "Micalong Creek (Wee Jasper)": { cost:"paid", link:"https://reflectionsholidays.com.au/parks/wee-jasper/" },
-      "Coolendel": { cost:"paid", link:"https://www.coolendel.camp/" },
-      "Bendeela (Kangaroo Valley)": { cost:"free", link:"https://www.waternsw.com.au/nsw-dams/greater-sydney-dams/bendeela-recreation-area" },
-      "Bents Basin": { cost:"paid", link:"https://www.nationalparks.nsw.gov.au/camping-and-accommodation/campgrounds/bents-basin-campground" },
-      "Patonga": { cost:"paid", link:"https://patongacamping.cchp.com.au/" },
-      "Riverside Rest (near Yamba)": { cost:"paid", link:"https://www.hipcamp.com/en-AU/land/new-south-wales-riverside-rest-kk9h68y6" },
-      "Bonnie Vale (Royal NP)": { cost:"paid", link:"https://www.nationalparks.nsw.gov.au/camping-and-accommodation/campgrounds/bonnie-vale-campground" },
-      "Blueys Beach (Pacific Palms)": { cost:"paid", link:"https://pacificpalmsholidays.com.au/suburbs/blueys-beach/" },
-      "Cudgegong Waters Park": { cost:"paid", link:"https://www.cudgegongwaterspark.com.au/" },
-      "Belmont Wetlands": { cost:"paid", link:"https://www.belmontwetlands.com.au/camping.html" },
-      "Glen Davis": { cost:"free", link:"https://directory.fullrangecamping.com.au/item/glen-davis-campground-fc/" },
-      "Lake Glenbawn (Scone)": { cost:"paid", link:"https://reflectionsholidays.com.au/parks/lake-glenbawn/camping/" },
-      "The Ruins (Myall Lakes)": { cost:"paid", link:"https://www.nationalparks.nsw.gov.au/camping-and-accommodation/campgrounds/the-ruins-campground" },
-      "BarraCrab (Karuah)": { cost:"paid", link:"https://www.big4karuahjetty.com.au/" },
-      "Blackheath Glen (Megalong Valley)": { cost:"paid", link:"https://www.blackheathtouristpark.com.au/" },
-      "Depot Beach (Murramarang)": { cost:"paid", link:"https://www.nationalparks.nsw.gov.au/camping-and-accommodation/campgrounds/depot-beach-campground" },
-      "Knorrit Flat Riverside Camp": { cost:"paid", link:"https://knorritflat.com/" },
-      "Anchorage Park (Urunga)": { cost:"paid", link:"https://www.hipcamp.com/en-AU/land/new-south-wales-anchorage-park-urunga-qeohj5vz" },
-      "Freemans (Watagans)": { cost:"paid", link:"https://www.nationalparks.nsw.gov.au/camping-and-accommodation/campgrounds/freemans-campground" },
-      "Hat Head": { cost:"paid", link:"https://www.nationalparks.nsw.gov.au/visit-a-park/parks/hat-head-national-park" },
-      "Jones Bridge Reserve (Tumut)": { cost:"paid", link:"https://reflectionsholidays.com.au/parks/wee-jasper/camping/" },
-      "The Last Post (Colo)": { cost:"paid", link:"https://www.hipcamp.com/en-AU/d/australia/new-south-wales/colo/camping/all" },
-      "Shady Acres (Colo River)": { cost:"paid", link:"https://www.hipcamp.com/en-AU/land/new-south-wales-shady-acres-colo-river-mxvhrqp9" },
-      "Mystical Mountain (Mangrove Mountain)": { cost:"paid", link:"https://www.hipcamp.com/en-AU/land/new-south-wales-mystical-mountain-dw9he5w9" },
-      "Canoelands Valley": { cost:"paid", link:"https://www.hipcamp.com/en-AU/land/new-south-wales-canoelands-orchard-camping-1xmh8dqe" },
-      "Nevertime (Yarramalong)": { cost:"paid", link:"https://www.hipcamp.com/en-AU/land/new-south-wales-nevertime-6p0hll5w" },
-      "Mellows Ridge (Calderwood)": { cost:"paid", link:"https://www.hipcamp.com/en-AU/land/new-south-wales-mellows-ridge-lz9hvxvy" }
-    };
-
-    const KEY = 'campingMap.spots.v3';
-
-    /* ---------- storage ---------- */
-    let _c = 0;
-    function uid(){ return 's' + Date.now().toString(36) + (_c++).toString(36); }
-
-    // Fill in cost + link (matched by name) on spots that don't have them yet.
-    // Never overwrites a value the user has already set. Returns true if anything changed.
-    function applyInfo(arr){
-      let changed = false;
-      arr.forEach(s => {
-        const info = SPOT_INFO[s.name];
-        if(s.cost === undefined){ s.cost = info ? info.cost : 'unsure'; changed = true; }
-        if(s.link === undefined){ s.link = info ? info.link : ''; changed = true; }
-      });
-      return changed;
-    }
-
-    // One-time fix: the old combined QLD pin becomes two real spots.
-    // Runs on saved data and on imported backups; keeps status/rating.
-    function migrateSplit(arr){
-      const i = arr.findIndex(s => s && s.name === "Fraser Island / Bribie Island (QLD)");
-      if(i < 0) return false;
-      const old = arr[i];
-      const mk = extra => Object.assign({ id: uid(), status: old.status||'Want to go', rating: old.rating||0 }, extra);
-      arr.splice(i, 1,
-        mk(SEED_SPOTS.find(s => s.name === "K'gari (Fraser Island) (QLD)")),
-        mk(SEED_SPOTS.find(s => s.name === "Bribie Island (QLD)"))
-      );
-      return true;
-    }
-
-    function load(){
-      try{
-        const raw = localStorage.getItem(KEY);
-        if(raw){
-          const arr = JSON.parse(raw);
-          if(Array.isArray(arr)){
-            const m1 = migrateSplit(arr);
-            const m2 = applyInfo(arr);
-            if(m1 || m2){ try{ localStorage.setItem(KEY, JSON.stringify(arr)); }catch(e){} }
-            return arr;
-          }
-        }
-      }catch(e){}
-      const seed = SEED_SPOTS.map(s => Object.assign({ id: uid(), status:'Want to go', rating:0 }, s));
-      applyInfo(seed);
-      try{ localStorage.setItem(KEY, JSON.stringify(seed)); }catch(e){}
-      return seed;
-    }
-    function save(){ try{ localStorage.setItem(KEY, JSON.stringify(spots)); }catch(e){ toast('Could not save — storage may be full.'); } }
-
-    let spots = load();
-
-    /* ---------- trips storage ---------- */
-    const TRIPS_KEY = 'campingMap.trips.v1';
-    function loadTrips(){
-      try{
-        const a = JSON.parse(localStorage.getItem(TRIPS_KEY)||'[]');
-        return Array.isArray(a) ? a.filter(t => t && t.spotId && t.start && t.end) : [];
-      }catch(e){ return []; }
-    }
-    function saveTrips(){ try{ localStorage.setItem(TRIPS_KEY, JSON.stringify(trips)); }catch(e){} }
-    let trips = loadTrips();
-
-    /* ---------- maths ---------- */
-    function haversine(aLat,aLng,bLat,bLng){
-      const R = 6371; // km
-      const dLat = (bLat-aLat)*Math.PI/180, dLng = (bLng-aLng)*Math.PI/180;
-      const la1 = aLat*Math.PI/180, la2 = bLat*Math.PI/180;
-      const h = Math.sin(dLat/2)**2 + Math.cos(la1)*Math.cos(la2)*Math.sin(dLng/2)**2;
-      return 2 * R * Math.asin(Math.sqrt(h));
-    }
-    function distOf(s){ return haversine(HOME.lat, HOME.lng, s.lat, s.lng); }
-    function fmtKm(km){ return km < 10 ? km.toFixed(1)+' km' : Math.round(km)+' km'; }
-    // turn a number of minutes into '3 hr 37 min' / '1 hr' / '45 min'
-    function fmtDrive(mins){
-      mins = Math.max(0, Math.round(mins||0));
-      if(mins < 60) return mins + ' min';
-      const h = Math.floor(mins/60), m = mins%60;
-      return m===0 ? h+' hr' : h+' hr '+m+' min';
-    }
-    function starStr(n){ let o=''; for(let i=1;i<=5;i++) o += (i<=n?'★':'☆'); return o; }
-    function byId(id){ return spots.find(s => s.id===id); }
-    function esc(t){ return String(t==null?'':t).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
-    // 'www.site.com' → 'https://www.site.com' so the link button doesn't open a broken page
-    function normLink(t){ t = String(t||'').trim(); return t && !/^https?:\/\//i.test(t) ? 'https://'+t : t; }
-
-    // today as 'YYYY-MM-DD' in local time (en-CA happens to format dates that way)
-    function isoToday(){ return new Date().toLocaleDateString('en-CA'); }
-    // '2026-08-14'..'2026-08-16' → '14–16 Aug' (year shown only when it isn't this year)
-    function fmtDateRange(a, b){
-      const da = new Date(a+'T12:00'), db = new Date(b+'T12:00');
-      const am = da.toLocaleDateString('en-AU',{month:'short'}), bm = db.toLocaleDateString('en-AU',{month:'short'});
-      const yr = db.getFullYear() !== new Date().getFullYear() ? ' '+db.getFullYear() : '';
-      if(a === b) return da.getDate()+' '+am+yr;
-      if(am === bm && da.getFullYear() === db.getFullYear()) return da.getDate()+'–'+db.getDate()+' '+bm+yr;
-      const ay = da.getFullYear() !== db.getFullYear() ? ' '+da.getFullYear() : '';
-      return da.getDate()+' '+am+ay+' – '+db.getDate()+' '+bm+yr;
-    }
-
-    /* Which figures to show: the user's own typed drive time wins, then the
-       routed (road) time, then the old hand-estimated minutes. null = unknown. */
-    function driveMinOf(s){
-      if(s.driveManual && s.drive > 0) return s.drive;
-      if(isFinite(s.roadMin) && s.roadMin > 0) return s.roadMin;
-      return s.drive > 0 ? s.drive : null;
-    }
-    function roadKmOf(s){ return (isFinite(s.roadKm) && s.roadKm > 0) ? s.roadKm : null; }
-
-    // last time a trip to this spot happened (as 'Mon YYYY'), or '' if never
-    function lastVisitedLabel(spotId){
-      const today = isoToday(); let best = null;
-      trips.forEach(t => {
-        if(t.spotId !== spotId || t.start > today) return;
-        const d = t.end > today ? today : t.end;
-        if(!best || d > best) best = d;
-      });
-      if(!best) return '';
-      return new Date(best+'T12:00').toLocaleDateString('en-AU', { month:'short', year:'numeric' });
-    }
-
-    /* =======================================================================
-       MAP SET-UP
-       Zoomed out to show a wide view of NSW with Sydney roughly centred, so
-       spots 3–4 hrs away are visible. He can still pinch/scroll to zoom freely.
-       ======================================================================= */
-    const map = L.map('map', { zoomControl:true, minZoom:4, maxZoom:18, tap:true })
-                 .setView([-33.85, 151.0], 7);
-    map.attributionControl.setPrefix(false); // remove the 'Leaflet' logo/link
-
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom:19,
-      attribution:'© OpenStreetMap' // tiny credit kept — required to keep using the free maps
-    }).addTo(map);
-
-    const canHover = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
-
-    /* ---------- marker icons ---------- */
-    const TENT = '<svg viewBox="0 0 24 24" fill="#fff"><path fill-rule="evenodd" d="M12 5 21 19 3 19 Z M12 11 15 19 9 19 Z"/></svg>';
-    const HOUSE = '<svg viewBox="0 0 24 24" fill="#fff"><path d="M12 3 3 11h2v8h5v-5h4v5h5v-8h2L12 3z"/></svg>';
-
-    function campIcon(status){
-      const cls = status==='Been there' ? 'm-been' : 'm-want';
-      return L.divIcon({
-        className: 'camp-marker ' + cls,
-        html: '<div class="pin">'+TENT+'</div>',
-        iconSize:[40,40], iconAnchor:[20,38], popupAnchor:[0,-36]
-      });
-    }
-    const homeIcon = L.divIcon({
-      className:'home-marker',
-      html:'<div class="pin">'+HOUSE+'</div>',
-      iconSize:[46,46], iconAnchor:[23,44], popupAnchor:[0,-42]
-    });
-
-    // HOME marker — distinct from the campsites
-    L.marker([HOME.lat, HOME.lng], { icon:homeIcon, zIndexOffset:1000 })
-      .addTo(map)
-      .bindTooltip("Home", { permanent:false, direction:'top' })
-      .bindPopup("<div class='cp-name'>Home</div><div class='cp-row'>This is your starting point.<br>All distances are measured from here.</div>");
-
-    /* ---------- camp markers ---------- */
-    const markerById = {};
-    // Cluster nearby pins when zoomed out. Falls back to a plain layer if the
-    // plugin didn't load (e.g. very first visit happens to be offline).
-    const campLayer = (L.markerClusterGroup
-      ? L.markerClusterGroup({
-          maxClusterRadius: 46, showCoverageOnHover: false, disableClusteringAtZoom: 11,
-          iconCreateFunction: c => L.divIcon({
-            className: 'camp-cluster',
-            html: '<div class="cluster-bubble">'+c.getChildCount()+'</div>',
-            iconSize: [40,40], iconAnchor: [20,20]
-          })
-        })
-      : L.layerGroup()).addTo(map);
-
-    function popupHTML(s){
-      const d = distOf(s);
-      const rd = roadKmOf(s), dm = driveMinOf(s);
-      const dogTxt = s.dogs==='yes' ? 'Yes' : s.dogs==='no' ? 'No' : 'Unsure';
-      const toiletTxt = s.toilets==='yes' ? 'Yes' : s.toilets==='no' ? 'No' : 'Unsure';
-      const wdTxt = s.fourwd==='yes' ? 'Needed' : s.fourwd==='no' ? 'Not needed' : 'Unsure';
-      const ratingHTML = s.rating>0
-        ? '<span class="cp-stars">'+starStr(s.rating)+'</span>'
-        : '<span style="color:var(--muted);font-size:13px">Not rated yet</span>';
-      const badge = s.status==='Been there'
-        ? '<span class="badge been">Been there</span>'
-        : '<span class="badge want">Want to go</span>';
-      const costBadge = s.cost==='free'
-        ? '<span class="badge cost cost-free">Free</span>'
-        : s.cost==='paid'
-          ? '<span class="badge cost cost-paid">Paid</span>'
-          : '<span class="badge cost cost-unsure">Cost?</span>';
-      const notes = s.notes ? '<div class="cp-notes">'+esc(s.notes)+'</div>' : '';
-      const linkBtn = s.link
-        ? '<button class="cp-link" onclick="CM.link(\''+s.id+'\')">🔗 Website &amp; bookings</button>'
-        : '';
-      const lv = lastVisitedLabel(s.id);
-      return ''+
-        '<div class="cp-name">'+esc(s.name)+'</div>'+
-        '<div class="cp-badges">'+badge+costBadge+ratingHTML+'</div>'+
-        '<div class="cp-dist">'+fmtKm(rd!=null ? rd : d)+' <small>'+(rd!=null ? 'by road from home' : 'from home (straight line)')+'</small></div>'+
-        '<div class="cp-row">🚗 '+(dm!=null ? fmtDrive(dm)+' drive' : 'Drive time unknown')+' &nbsp;·&nbsp; 🐾 Dogs: '+dogTxt+'</div>'+
-        '<div class="cp-row">🚻 Toilets: '+toiletTxt+' &nbsp;·&nbsp; 🚙 4WD: '+wdTxt+'</div>'+
-        (lv ? '<div class="cp-row">🕓 Last trip: '+lv+'</div>' : '')+
-        notes+
-        '<div class="cp-actions">'+
-          linkBtn+
-          '<button class="cp-dir" onclick="CM.dir(\''+s.id+'\')">🧭 Directions</button>'+
-          '<button class="cp-wx" onclick="CM.wx(\''+s.id+'\')">🌤️ Weather</button>'+
-          '<button class="cp-share" onclick="CM.share(\''+s.id+'\')">📤 Share</button>'+
-          '<button class="cp-edit" onclick="CM.edit(\''+s.id+'\')">Edit</button>'+
-          '<button class="cp-del" onclick="CM.del(\''+s.id+'\')">Delete</button>'+
-        '</div>';
-    }
-
-    function renderMarkers(){
-      campLayer.clearLayers();
-      for(const k in markerById) delete markerById[k];
-      spots.forEach(s => {
-        const m = L.marker([s.lat, s.lng], { icon:campIcon(s.status) })
-                   .bindPopup(popupHTML(s), { maxWidth:280, className:'camp-popup', autoPanPadding:[20,60] });
-        // Desktop: show details on HOVER. Touch: default tap opens the popup.
-        // (Leaflet's own click toggles the popup, so a click after the hover
-        // would shut it again — reopen it in the same tick so it just stays.)
-        if(canHover){
-          m.on('mouseover', () => m.openPopup());
-          m.on('click', () => { if(!m.isPopupOpen()) m.openPopup(); });
-        }
-        // Pins inside a cluster get a brand-new element each time they
-        // reappear, so re-apply the search highlight whenever one does.
-        m.on('add', () => styleMarker(s, m));
-        m.addTo(campLayer);
-        markerById[s.id] = m;
-      });
-      applyFilters(); // keep current highlight state
-    }
-
-    /* =======================================================================
-       TABS
-       ======================================================================= */
-    function switchTab(name){
-      document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab===name));
-      ['map','search','trips'].forEach(v => document.getElementById('view-'+v).classList.toggle('active', name===v));
-      if(name==='map'){ setTimeout(() => map.invalidateSize(), 50); }
-      if(name==='trips'){ renderTrips(); }
-    }
-    document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
-
-    /* =======================================================================
-       FILTERS
-       ======================================================================= */
-    const filters = { q:'', drive:Infinity, dogs:'any', status:'any', rating:0, toilets:'any', fourwd:'any', cost:'any' };
-
-    function filtersActive(){
-      return filters.q!=='' || filters.drive!==Infinity || filters.dogs!=='any' || filters.status!=='any' ||
-             filters.rating>0 || filters.toilets!=='any' || filters.fourwd!=='any' || filters.cost!=='any';
-    }
-    function matchSpot(s){
-      if(filters.q && !((s.name+' '+(s.notes||'')).toLowerCase().includes(filters.q))) return false;
-      if(filters.drive!==Infinity){
-        // a spot with NO known drive time can't promise it's 'within X hrs'
-        const dm = driveMinOf(s);
-        if(dm==null || dm > filters.drive) return false;
-      }
-      if(filters.cost!=='any' && s.cost!==filters.cost) return false;
-      if(filters.dogs==='yes' && s.dogs!=='yes') return false;       // dogs OK
-      if(filters.dogs==='no'  && s.dogs!=='no')  return false;       // dogs forbidden
-      if(filters.toilets==='no' && s.toilets!=='no') return false;   // bring toilets (no toilets)
-      if(filters.fourwd==='yes' && s.fourwd!=='yes') return false;   // 4WD needed
-      if(filters.status!=='any' && s.status!==filters.status) return false;
-      if((s.rating||0) < filters.rating) return false;
-      return true;
-    }
-
-    // chip groups (single-select)
-    function wireChips(groupId, onPick){
-      const g = document.getElementById(groupId);
-      g.addEventListener('click', e => {
-        const b = e.target.closest('button'); if(!b) return;
-        g.querySelectorAll('button').forEach(x => x.classList.toggle('active', x===b));
-        onPick(b);
-        applyFilters();
-      });
-    }
-    // name / notes text search
-    const nameInput = document.getElementById('filName');
-    const nameClear = document.getElementById('filNameClear');
-    function setQuery(v){
-      filters.q = v.trim().toLowerCase();
-      nameClear.classList.toggle('hidden', filters.q==='');
-      applyFilters();
-    }
-    nameInput.addEventListener('input', () => setQuery(nameInput.value));
-    nameClear.addEventListener('click', () => { nameInput.value=''; setQuery(''); nameInput.focus(); });
-
-    wireChips('filDrive',   b => filters.drive   = (b.dataset.min==='Infinity'?Infinity:parseInt(b.dataset.min,10)));
-    wireChips('filDogs',    b => filters.dogs    = b.dataset.val);
-    wireChips('filToilets', b => filters.toilets = b.dataset.val);
-    wireChips('filFourwd',  b => filters.fourwd  = b.dataset.val);
-    wireChips('filStatus',  b => filters.status  = b.dataset.val);
-    wireChips('filCost',    b => filters.cost    = b.dataset.val);
-
-    // minimum-rating stars
-    function buildStars(container, get, set){
-      const el = document.getElementById(container);
-      const clearLabel = container==='fRating' ? 'Clear' : 'No min';
-      function draw(){
-        let h='';
-        for(let i=1;i<=5;i++) h += '<span class="s'+(i<=get()?' on':'')+'" data-v="'+i+'">★</span>';
-        h += '<span class="clear" data-v="0">'+clearLabel+'</span>';
-        el.innerHTML = h;
-      }
-      el.addEventListener('click', e => {
-        const t = e.target.closest('[data-v]'); if(!t) return;
-        set(parseInt(t.dataset.v,10)); draw();
-        if(container==='filRating') applyFilters();
-        if(container==='fRating') updateFormDist(); // refresh nothing critical, keeps draw in sync
-      });
-      draw();
-      return draw;
-    }
-    const drawFilStars = buildStars('filRating', () => filters.rating, v => filters.rating = v);
-
-    // results-list sort order
-    let sortBy = 'dist';
-    // 'nearest' uses road km when we have it, straight line otherwise
-    function effKm(s){ const rd = roadKmOf(s); return rd!=null ? rd : distOf(s); }
-    const SORTERS = {
-      dist:   (a,b) => effKm(a)-effKm(b),
-      drive:  (a,b) => (driveMinOf(a)||Infinity)-(driveMinOf(b)||Infinity) || effKm(a)-effKm(b),
-      rating: (a,b) => (b.rating||0)-(a.rating||0) || effKm(a)-effKm(b)
-    };
-    const SORT_LABEL = { dist:'nearest first', drive:'shortest drive first', rating:'best rated first' };
-    document.getElementById('sortRow').addEventListener('click', e => {
-      const b = e.target.closest('button'); if(!b) return;
-      sortBy = b.dataset.sort;
-      document.querySelectorAll('#sortRow button').forEach(x => x.classList.toggle('active', x===b));
-      applyFilters();
-    });
-
-    // highlight / dim one pin to match the current filters (no-op while it's inside a cluster)
-    function styleMarker(s, m){
-      const el = m.getElement(); if(!el) return;
-      const active = filtersActive(), ok = matchSpot(s);
-      el.classList.toggle('dim', active && !ok);
-      el.classList.toggle('match', active && ok);
-    }
-
-    function applyFilters(){
-      const active = filtersActive();
-      // 1) highlight / dim markers on the map
-      spots.forEach(s => { const m = markerById[s.id]; if(m) styleMarker(s, m); });
-      // 2) results list, in the chosen sort order
-      const list = spots.filter(matchSpot).slice().sort(SORTERS[sortBy]);
-      renderResults(list, active);
-    }
-
-    function renderResults(list, active){
-      const head = document.getElementById('resultsCount');
-      const box = document.getElementById('results');
-      head.textContent = active
-        ? (list.length + (list.length===1?' spot matches':' spots match') + ', ' + SORT_LABEL[sortBy])
-        : (spots.length + ' spots, ' + SORT_LABEL[sortBy]);
-      if(!list.length){ box.innerHTML = '<div class="empty">No spots match these filters.<br>Try widening them.</div>'; return; }
-      box.innerHTML = list.map(s => {
-        const d = distOf(s);
-        const rd = roadKmOf(s), dm = driveMinOf(s);
-        const lv = lastVisitedLabel(s.id);
-        const badge = s.status==='Been there'
-          ? '<span class="rbadge been">Been there</span>'
-          : '<span class="rbadge want">Want to go</span>';
-        const costB = s.cost==='free'
-          ? '<span class="rbadge cost cost-free">Free</span>'
-          : s.cost==='paid'
-            ? '<span class="rbadge cost cost-paid">Paid</span>'
-            : '<span class="rbadge cost cost-unsure">Cost?</span>';
-        const stars = s.rating>0 ? '<span class="rstars">'+starStr(s.rating)+'</span>' : '';
-        const dog = s.dogs==='yes'?'🐾 dogs OK':s.dogs==='no'?'🚫 no dogs':'🐾 dogs?';
-        const toi = s.toilets==='yes'?'🚻 toilets':s.toilets==='no'?'🚻 no toilets':'🚻 toilets?';
-        const wd  = s.fourwd==='yes'?'🚙 4WD needed':s.fourwd==='no'?'🚗 2WD ok':'🚙 4WD?';
-        return '<div class="rcard" data-id="'+s.id+'">'+
-            '<div class="rinfo">'+
-              '<div class="rname">'+esc(s.name)+'</div>'+
-              '<div class="rmeta">'+badge+costB+stars+'</div>'+
-              '<div class="rmeta" style="margin-top:4px">🚗 '+(dm!=null ? fmtDrive(dm) : 'drive ?')+' · '+dog+'</div>'+
-              '<div class="rmeta" style="margin-top:2px">'+toi+' · '+wd+'</div>'+
-              (lv ? '<div class="rmeta" style="margin-top:2px">🕓 Last trip: '+lv+'</div>' : '')+
-            '</div>'+
-            '<div class="rdist"><b>'+fmtKm(rd!=null ? rd : d)+'</b><span>'+(rd!=null ? 'by road' : 'straight line')+'</span></div>'+
-          '</div>';
-      }).join('');
-    }
-
-    // fly to a spot and open its popup. The pin only exists on the map once the
-    // move (and the clusters' own animation) has finished, so wait for it.
-    function focusSpot(id, minZoom){
-      const s = byId(id); if(!s) return;
-      const tryOpen = n => {
-        const m = markerById[id]; if(!m) return;
-        if(map.hasLayer(m)) m.openPopup();
-        else if(n > 0) setTimeout(() => tryOpen(n-1), 150);
-      };
-      map.once('moveend', () => tryOpen(10));
-      map.setView([s.lat, s.lng], Math.max(map.getZoom(), minZoom));
-    }
-
-    // tap a result → jump to it on the map
-    document.getElementById('results').addEventListener('click', e => {
-      const card = e.target.closest('.rcard'); if(!card) return;
-      const id = card.dataset.id; if(!byId(id)) return;
-      switchTab('map');
-      setTimeout(() => { map.invalidateSize(); focusSpot(id, 12); }, 80);
-    });
-
-    document.getElementById('clearFilters').addEventListener('click', () => {
-      filters.q=''; nameInput.value=''; nameClear.classList.add('hidden');
-      filters.drive=Infinity; filters.dogs='any'; filters.status='any'; filters.rating=0;
-      filters.toilets='any'; filters.fourwd='any'; filters.cost='any';
-      document.querySelectorAll('#filDrive button').forEach(b => b.classList.toggle('active', b.dataset.min==='Infinity'));
-      ['filDogs','filToilets','filFourwd','filStatus','filCost'].forEach(id =>
-        document.querySelectorAll('#'+id+' button').forEach(b => b.classList.toggle('active', b.dataset.val==='any')));
-      drawFilStars();
-      applyFilters();
-    });
-
-    /* =======================================================================
-       ADD / EDIT FORM
-       ======================================================================= */
-    const form = { status:'Want to go', dogs:'unsure', rating:0, toilets:'unsure', fourwd:'unsure', cost:'unsure' };
-    let editingId = null;
-    let pickMode = false;
-    let draftMarker = null;
-    let formDraft = null;
-
-    const $ = id => document.getElementById(id);
-
-    const drawFormStars = buildStars('fRating', () => form.rating, v => form.rating = v);
-
-    function wireSeg(groupId, field){
-      const g = $(groupId);
-      g.addEventListener('click', e => {
-        const b = e.target.closest('button'); if(!b) return;
-        form[field] = b.dataset.val;
-        g.querySelectorAll('button').forEach(x => x.classList.toggle('active', x===b));
-      });
-    }
-    wireSeg('fStatus','status');
-    wireSeg('fDogs','dogs');
-    wireSeg('fToilets','toilets');
-    wireSeg('fFourwd','fourwd');
-    wireSeg('fCost','cost');
-
-    function setSeg(groupId, val){
-      $(groupId).querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.val===val));
-    }
-
-    function updateFormDist(){
-      const lat = parseFloat($('fLat').value), lng = parseFloat($('fLng').value);
-      const el = $('fDist');
-      if(!(isFinite(lat) && isFinite(lng))){ el.textContent = ''; return; }
-      const straight = fmtKm(haversine(HOME.lat,HOME.lng,lat,lng));
-      if(form.routeKm && form.routeLat === lat && form.routeLng === lng){
-        el.innerHTML = '🚗 ' + fmtKm(form.routeKm) + ' by road · about ' + fmtDrive(form.routeMin) + ' drive' +
-                       '<small>📏 ' + straight + ' straight line</small>';
-      }else{
-        el.innerHTML = '📏 ' + straight + ' from home (straight line)';
-      }
-    }
-
-    /* ---- road route for the coords currently in the form (free OSRM demo) ---- */
-    const OSRM = 'https://router.project-osrm.org';
-    let routeSeq = 0, routeT = null;
-    function fetchFormRoute(){
-      const lat = parseFloat($('fLat').value), lng = parseFloat($('fLng').value);
-      if(!(isFinite(lat) && isFinite(lng))) return;
-      const seq = ++routeSeq;
-      fetch(OSRM+'/route/v1/driving/'+HOME.lng+','+HOME.lat+';'+lng+','+lat+'?overview=false')
-        .then(r => r.json())
-        .then(j => {
-          if(seq !== routeSeq) return;                 // coords changed since — stale
-          if(j.code !== 'Ok' || !j.routes || !j.routes[0]) return;
-          form.routeKm  = Math.round(j.routes[0].distance/100)/10;
-          form.routeMin = Math.max(1, Math.round(j.routes[0].duration/60));
-          form.routeLat = lat; form.routeLng = lng;
-          // auto-fill the drive boxes unless a time was typed in by hand
-          if(!form.driveTouched){ setDriveBoxes(form.routeMin); }
-          updateFormDist();
-        })
-        .catch(() => {});                              // offline — straight line still shows
-    }
-    function queueFormRoute(){ clearTimeout(routeT); routeT = setTimeout(fetchFormRoute, 700); }
-    // set both coord boxes at once (map tap, search result, my-location, long-press)
-    function setFormCoords(lat, lng){
-      $('fLat').value = (+lat).toFixed(5);
-      $('fLng').value = (+lng).toFixed(5);
-      updateFormDist();
-      fetchFormRoute();
-    }
-    // pasting 'lat, lng' into the latitude box splits it across both boxes
-    function trySplitLatLng(){
-      const m = String($('fLat').value).match(/^\s*(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)\s*$/);
-      if(m){ $('fLat').value = m[1]; $('fLng').value = m[2]; }
-    }
-    // split total minutes into the two form boxes (hours / minutes)
-    function setDriveBoxes(totalMins){
-      totalMins = Math.max(0, Math.round(totalMins||0));
-      $('fDriveH').value = Math.floor(totalMins/60) || '';
-      $('fDriveM').value = (totalMins%60) || '';
-    }
-    // read the two boxes back into total minutes
-    function readDriveBoxes(){
-      const h = parseInt($('fDriveH').value,10), m = parseInt($('fDriveM').value,10);
-      const total = (isFinite(h)&&h>=0?h:0)*60 + (isFinite(m)&&m>=0?m:0);
-      return total;
-    }
-    $('fLat').addEventListener('input', () => { trySplitLatLng(); updateFormDist(); queueFormRoute(); });
-    $('fLng').addEventListener('input', () => { updateFormDist(); queueFormRoute(); });
-    // typing a drive time by hand stops the auto-fill overwriting it
-    $('fDriveH').addEventListener('input', () => form.driveTouched = true);
-    $('fDriveM').addEventListener('input', () => form.driveTouched = true);
-
-    function openForm(spot){
-      editingId = spot ? spot.id : null;
-      $('formTitle').textContent = spot ? "Edit spot" : "Add a spot";
-      $('delBtn').classList.toggle('hidden', !spot);
-
-      form.status  = spot ? spot.status : 'Want to go';
-      form.dogs    = spot ? spot.dogs   : 'unsure';
-      form.rating  = spot ? (spot.rating||0) : 0;
-      form.toilets = spot ? (spot.toilets||'unsure') : 'unsure';
-      form.fourwd  = spot ? (spot.fourwd||'unsure') : 'unsure';
-      form.cost    = spot ? (spot.cost||'unsure') : 'unsure';
-
-      $('fName').value  = spot ? spot.name  : '';
-      setDriveBoxes(spot ? (driveMinOf(spot)||0) : 0);   // the time the app actually shows, not the old estimate
-      $('fNotes').value = spot ? (spot.notes||'') : '';
-      $('fLink').value  = spot ? (spot.link||'') : '';
-      $('fLat').value   = spot ? spot.lat : '';
-      $('fLng').value   = spot ? spot.lng : '';
-
-      setSeg('fStatus', form.status);
-      setSeg('fDogs', form.dogs);
-      setSeg('fToilets', form.toilets);
-      setSeg('fFourwd', form.fourwd);
-      setSeg('fCost', form.cost);
-      drawFormStars();
-
-      // fresh route state for this form session
-      routeSeq++;
-      form.routeKm = null; form.routeMin = null; form.routeLat = null; form.routeLng = null;
-      form.driveTouched = spot ? !!spot.driveManual : false;
-      $('fGeoQ').value = '';
-      $('fGeoRes').classList.add('hidden'); $('fGeoRes').innerHTML = '';
-      if(spot && spot.roadLat === spot.lat && spot.roadLng === spot.lng && isFinite(spot.roadKm)){
-        form.routeKm = spot.roadKm; form.routeMin = spot.roadMin;
-        form.routeLat = spot.lat; form.routeLng = spot.lng;
-      }else if(spot){
-        fetchFormRoute();
-      }
-      updateFormDist();
-
-      $('formOverlay').classList.remove('hidden');
-      const sheetEl = document.querySelector('.sheet');
-      sheetEl.classList.remove('dragging');
-      sheetEl.style.transform = '';
-    }
-
-    function closeForm(){
-      $('formOverlay').classList.add('hidden');
-      routeSeq++;                                  // ignore any route fetch still in flight
-      editingId = null; pickMode = false; formDraft = null;
-      $('pickBanner').classList.add('hidden');
-      document.body.classList.remove('picking');
-      if(draftMarker){ map.removeLayer(draftMarker); draftMarker = null; }
-    }
-
-    /* ---- Drag the sheet down to dismiss ---- */
-    (function(){
-      const grip = $('sheetGrip');
-      const sheet = document.querySelector('.sheet');
-      let startY = 0, curY = 0, dragging = false;
-
-      function down(e){
-        dragging = true;
-        startY = (e.touches ? e.touches[0].clientY : e.clientY);
-        curY = 0;
-        sheet.classList.add('dragging');
-        sheet.style.transition = 'none';
-        e.preventDefault();
-      }
-      function move(e){
-        if(!dragging) return;
-        const y = (e.touches ? e.touches[0].clientY : e.clientY);
-        curY = y - startY;
-        if(curY < 0) curY = 0;               // can't drag up past top
-        sheet.style.transform = 'translateY(' + curY + 'px)';
-      }
-      function up(){
-        if(!dragging) return;
-        dragging = false;
-        sheet.style.transition = '';
-        // dismiss if dragged down more than 120px, else snap back
-        if(curY > 120){
-          closeForm();
-          // reset transform after the overlay hides
-          sheet.classList.remove('dragging');
-          sheet.style.transform = '';
-        }else{
-          sheet.classList.remove('dragging');
-          sheet.style.transform = '';
-        }
-      }
-
-      grip.addEventListener('touchstart', down, {passive:false});
-      grip.addEventListener('touchmove', move, {passive:false});
-      grip.addEventListener('touchend', up);
-      grip.addEventListener('mousedown', down);
-      window.addEventListener('mousemove', move);
-      window.addEventListener('mouseup', up);
-    })();
-
-    $('addBtn').addEventListener('click', () => openForm(null));
-    $('cancelBtn').addEventListener('click', closeForm);
-
-    // tap-outside to close
-    $('formOverlay').addEventListener('click', e => { if(e.target===$('formOverlay')) closeForm(); });
-
-    // ----- pick location on the map -----
-    $('pickBtn').addEventListener('click', () => {
-      formDraft = { name:$('fName').value, driveH:$('fDriveH').value, driveM:$('fDriveM').value, notes:$('fNotes').value };
-      $('formOverlay').classList.add('hidden');
-      $('pickBanner').classList.remove('hidden');
-      document.body.classList.add('picking');
-      pickMode = true;
-      switchTab('map');
-      setTimeout(() => map.invalidateSize(), 50);
-    });
-    $('pickCancel').addEventListener('click', () => {
-      pickMode = false;
-      $('pickBanner').classList.add('hidden');
-      document.body.classList.remove('picking');
-      $('formOverlay').classList.remove('hidden');
-    });
-
-    map.on('click', e => {
-      if(!pickMode) return;
-      pickMode = false;
-      $('pickBanner').classList.add('hidden');
-      document.body.classList.remove('picking');
-      const { lat, lng } = e.latlng;
-      if(draftMarker) map.removeLayer(draftMarker);
-      draftMarker = L.marker([lat,lng], { icon:campIcon(form.status), opacity:0.85 }).addTo(map);
-      if(formDraft){ $('fName').value=formDraft.name; $('fDriveH').value=formDraft.driveH; $('fDriveM').value=formDraft.driveM; $('fNotes').value=formDraft.notes; }
-      setFormCoords(lat, lng);
-      $('formOverlay').classList.remove('hidden');
-    });
-
-    // Long-press (or right-click) anywhere on the map → start adding a spot there
-    map.on('contextmenu', e => {
-      if(pickMode || !$('formOverlay').classList.contains('hidden')) return;
-      openForm(null);
-      if(draftMarker) map.removeLayer(draftMarker);
-      draftMarker = L.marker([e.latlng.lat, e.latlng.lng], { icon:campIcon(form.status), opacity:0.85 }).addTo(map);
-      setFormCoords(e.latlng.lat, e.latlng.lng);
-      toast('Adding a spot here — fill in the details.');
-    });
-
-    /* ---- 'My location' inside the form ---- */
-    $('hereBtn').addEventListener('click', () => {
-      if(!('geolocation' in navigator)){ toast('Location is not supported on this device.'); return; }
-      const b = $('hereBtn');
-      b.disabled = true; b.textContent = '📍 Finding…';
-      navigator.geolocation.getCurrentPosition(pos => {
-        b.disabled = false; b.textContent = '📍 My location';
-        setFormCoords(pos.coords.latitude, pos.coords.longitude);
-      }, err => {
-        b.disabled = false; b.textContent = '📍 My location';
-        toast(err.code===1
-          ? 'Location permission was denied — allow it in your browser settings.'
-          : 'Could not get your location right now.');
-      }, { enableHighAccuracy:true, timeout:10000, maximumAge:30000 });
-    });
-
-    /* ---- place-name search (free OpenStreetMap geocoder, AU results) ---- */
-    function shortPlace(dn){
-      const parts = String(dn).split(', ').filter(p => p && p !== 'Australia');
-      if(parts.length <= 3) return parts.join(', ');
-      return parts[0]+', '+parts[1]+', '+parts[parts.length-1];
-    }
-    function geoSearch(){
-      const q = $('fGeoQ').value.trim(); if(!q) return;
-      const res = $('fGeoRes');
-      res.classList.remove('hidden');
-      res.innerHTML = '<div class="geo-hint">Searching…</div>';
-      fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&countrycodes=au&q='+encodeURIComponent(q))
-        .then(r => r.json())
-        .then(list => {
-          if(!Array.isArray(list) || !list.length){
-            res.innerHTML = '<div class="geo-hint">Nothing found — try adding the state, e.g. “Wingello NSW”.</div>';
-            return;
-          }
-          res.innerHTML = list.map((p,i) => '<button type="button" data-i="'+i+'">📍 '+esc(shortPlace(p.display_name))+'</button>').join('');
-          res.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
-            const p = list[+b.dataset.i];
-            setFormCoords(+p.lat, +p.lon);
-            if(!$('fName').value.trim()) $('fName').value = String(p.display_name).split(',')[0];
-            res.classList.add('hidden'); res.innerHTML = '';
-            toast('Pin set from search — check it looks right.');
-          }));
-        })
-        .catch(() => { res.innerHTML = '<div class="geo-hint">Search needs an internet connection.</div>'; });
-    }
-    $('fGeoGo').addEventListener('click', geoSearch);
-    $('fGeoQ').addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); geoSearch(); } });
-
-    // ----- save -----
-    $('saveBtn').addEventListener('click', () => {
-      const name = $('fName').value.trim();
-      const lat = parseFloat($('fLat').value), lng = parseFloat($('fLng').value);
-      const drive = readDriveBoxes();
-      if(!name){ toast('Please give the spot a name.'); return; }
-      if(!isFinite(lat) || !isFinite(lng) || lat<-90 || lat>90 || lng<-180 || lng>180){
-        toast('Please set a location (tap the map or type coordinates).'); return;
-      }
-      const data = {
-        id: editingId || uid(),
-        name, status: form.status, dogs: form.dogs, rating: form.rating,
-        toilets: form.toilets, fourwd: form.fourwd, cost: form.cost,
-        drive,
-        lat, lng, notes: $('fNotes').value.trim(),
-        link: normLink($('fLink').value)
-      };
-      // keep the routed road figures if we already fetched them for these exact coords
-      if(form.routeKm && form.routeLat === lat && form.routeLng === lng){
-        data.roadKm = form.routeKm; data.roadMin = form.routeMin;
-        data.roadLat = lat; data.roadLng = lng;
-      }else if(editingId){
-        const old = byId(editingId);
-        if(old && old.roadLat === lat && old.roadLng === lng){
-          data.roadKm = old.roadKm; data.roadMin = old.roadMin;
-          data.roadLat = old.roadLat; data.roadLng = old.roadLng;
-        }
-      }
-      // only a hand-typed drive time that differs from the routed one counts as manual
-      data.driveManual = !!form.driveTouched && drive > 0 && drive !== form.routeMin;
-      if(editingId){
-        const i = spots.findIndex(s => s.id===editingId);
-        if(i>=0) spots[i] = data;
-      }else{
-        spots.push(data);
-      }
-      save();
-      const id = data.id;
-      const wasEditing = editingId !== null;   // closeForm() clears editingId, so remember it first
-      closeForm();
-      renderMarkers();
-      refreshRoadData();                       // fills in road figures if we couldn't in the form
-      toast(wasEditing ? 'Saved' : 'Spot saved');
-      focusSpot(id, 11);
-    });
-
-    // ----- delete (with undo) -----
-    let undoData = null;
-    function deleteSpot(id){
-      const i = spots.findIndex(s => s.id===id);
-      if(i < 0) return;
-      undoData = { spot: spots[i], index: i };
-      spots.splice(i, 1);
-      save(); renderMarkers(); map.closePopup();
-      toastUndo("Deleted "+undoData.spot.name);
-    }
-    function undoDelete(){
-      if(!undoData) return;
-      spots.splice(Math.min(undoData.index, spots.length), 0, undoData.spot);
-      undoData = null;
-      save(); renderMarkers();
-      toast('Spot restored');
-    }
-
-    $('delBtn').addEventListener('click', () => {
-      if(!editingId) return;
-      const id = editingId;
-      closeForm();
-      deleteSpot(id);
-    });
-
-    /* ---------- popup buttons reach these (CM = Camping Map) ---------- */
-    window.CM = {
-      edit(id){ const s = byId(id); if(s){ map.closePopup(); openForm(s); } },
-      del(id){ deleteSpot(id); },
-      dir(id){
-        const s = byId(id); if(!s) return;
-        // Apple devices get Apple Maps, everything else gets Google Maps
-        const apple = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
-        const url = apple
-          ? 'https://maps.apple.com/?daddr='+s.lat+','+s.lng
-          : 'https://www.google.com/maps/dir/?api=1&destination='+s.lat+','+s.lng;
-        window.open(url, '_blank');
-      },
-      wx(id){ const s = byId(id); if(s) openWeather(s); },
-      link(id){
-        const s = byId(id);
-        if(s && s.link) window.open(s.link, '_blank');
-      },
-      share(id){
-        const s = byId(id); if(!s) return;
-        const maps = 'https://maps.google.com/?q='+s.lat+','+s.lng;
-        let text = s.name+'\n📍 '+maps;
-        if(s.link) text += '\n🔗 '+s.link;
-        if(navigator.share){
-          navigator.share({ title:s.name, text }).catch(() => {});
-        }else if(navigator.clipboard && navigator.clipboard.writeText){
-          navigator.clipboard.writeText(text).then(() => toast('Copied — paste it anywhere.'), () => toast('Could not copy.'));
-        }else{
-          toast('Sharing is not supported here.');
-        }
-      }
-    };
-
-    /* =======================================================================
-       MY LOCATION — 📍 button drops a blue 'you are here' dot on the map.
-       Uses the phone/laptop's built-in GPS via the browser (no API key).
-       ======================================================================= */
-    const meIcon = L.divIcon({ className:'me-marker', html:'<div class="me-dot"></div>', iconSize:[24,24], iconAnchor:[12,12] });
-    let meMarker = null, meCircle = null;
-
-    function nearestSpotText(lat, lng){
-      let best = null, bestD = Infinity;
-      spots.forEach(s => {
-        const d = haversine(lat, lng, s.lat, s.lng);
-        if(d < bestD){ bestD = d; best = s; }
-      });
-      return best ? 'Nearest spot: <b>'+esc(best.name)+'</b> ('+fmtKm(bestD)+' away)' : '';
-    }
-
-    $('locateBtn').addEventListener('click', () => {
-      if(!('geolocation' in navigator)){ toast('Location is not supported on this device.'); return; }
-      const btn = $('locateBtn');
-      btn.classList.add('busy');
-      navigator.geolocation.getCurrentPosition(pos => {
-        btn.classList.remove('busy');
-        const lat = pos.coords.latitude, lng = pos.coords.longitude;
-        const acc = pos.coords.accuracy || 0;
-        if(meMarker) map.removeLayer(meMarker);
-        if(meCircle) map.removeLayer(meCircle);
-        // faint circle showing GPS accuracy (capped so a rough fix doesn't swallow the map)
-        meCircle = L.circle([lat,lng], { radius:Math.min(acc,2000), color:'#1565c0', weight:1, fillColor:'#1565c0', fillOpacity:.12 }).addTo(map);
-        meMarker = L.marker([lat,lng], { icon:meIcon, zIndexOffset:900 })
-          .addTo(map)
-          .bindPopup(
-            '<div class="cp-name">You are here</div>'+
-            '<div class="cp-row">🏠 '+fmtKm(haversine(lat,lng,HOME.lat,HOME.lng))+' from home</div>'+
-            '<div class="cp-row">⛺ '+nearestSpotText(lat,lng)+'</div>'
-          );
-        switchTab('map');
-        map.setView([lat,lng], Math.max(map.getZoom(), 11));
-        meMarker.openPopup();
-      }, err => {
-        btn.classList.remove('busy');
-        toast(err.code===1
-          ? 'Location permission was denied — allow it in your browser settings.'
-          : 'Could not get your location. Try again outside or near a window.');
-      }, { enableHighAccuracy:true, timeout:10000, maximumAge:30000 });
-    });
-
-    /* =======================================================================
-       WEATHER — 7-day forecast for a spot, from the free Open-Meteo API
-       (no key needed). Needs an internet connection.
-       ======================================================================= */
-    function wmoEmoji(c){
-      if(c===0) return '☀️';
-      if(c<=2) return '🌤️';
-      if(c===3) return '☁️';
-      if(c===45||c===48) return '🌫️';
-      if(c>=51&&c<=57) return '🌦️';
-      if(c>=61&&c<=67) return '🌧️';
-      if(c>=71&&c<=77) return '❄️';
-      if(c>=80&&c<=82) return '🌧️';
-      if(c===85||c===86) return '❄️';
-      if(c>=95) return '⛈️';
-      return '🌡️';
-    }
-
-    function wxUrl(s){
-      return 'https://api.open-meteo.com/v1/forecast?latitude='+s.lat+'&longitude='+s.lng+
-        '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,windspeed_10m_max'+
-        '&timezone=auto&forecast_days=7';
-    }
-    function openWeather(s){
-      $('wxTitle').textContent = s.name;
-      $('wxSub').textContent = '7-day forecast · 💧 rain chance · 💨 wind km/h';
-      $('wxBody').innerHTML = '<div class="empty">Loading forecast…</div>';
-      $('wxOverlay').classList.remove('hidden');
-      fetch(wxUrl(s))
-        .then(r => { if(!r.ok) throw new Error('bad response'); return r.json(); })
-        .then(j => {
-          const d = j.daily;
-          // pick the most camp-friendly day: dry, calm, mild
-          let best = -1, bestScore = Infinity;
-          d.time.forEach((t, i) => {
-            const rain = d.precipitation_probability_max[i];
-            const wind = d.windspeed_10m_max[i] || 0;
-            const mid = (d.temperature_2m_max[i] + d.temperature_2m_min[i]) / 2;
-            const score = (rain==null ? 50 : rain) + Math.max(0, wind-25)*2 + Math.abs(mid-21)*3;
-            if(score < bestScore){ bestScore = score; best = i; }
-          });
-          $('wxBody').innerHTML = d.time.map((t, i) => {
-            const day = i===0 ? 'Today'
-              : new Date(t+'T12:00').toLocaleDateString('en-AU', { weekday:'short', day:'numeric', month:'short' });
-            const rain = d.precipitation_probability_max[i];
-            const wind = d.windspeed_10m_max[i];
-            return '<div class="wx-row'+(i===best ? ' best' : '')+'">'+
-              '<span class="wx-day">'+day+(i===best ? '<span class="wx-best-chip">best day</span>' : '')+'</span>'+
-              '<span class="wx-ico">'+wmoEmoji(d.weather_code[i])+'</span>'+
-              '<span class="wx-rain">'+(rain!=null ? '💧'+rain+'%' : '')+'</span>'+
-              '<span class="wx-wind">'+(wind!=null ? '💨'+Math.round(wind) : '')+'</span>'+
-              '<span class="wx-temp">'+Math.round(d.temperature_2m_max[i])+'° <small>/ '+Math.round(d.temperature_2m_min[i])+'°</small></span>'+
-            '</div>';
-          }).join('');
-        })
-        .catch(() => {
-          $('wxBody').innerHTML = '<div class="empty">Couldn’t load the forecast.<br>Check your internet connection and try again.</div>';
-        });
-    }
-    $('wxClose').addEventListener('click', () => $('wxOverlay').classList.add('hidden'));
-    $('wxOverlay').addEventListener('click', e => { if(e.target===$('wxOverlay')) $('wxOverlay').classList.add('hidden'); });
-
-    /* =======================================================================
-       BACKUP — export / import all spots as a JSON file
-       ======================================================================= */
-    $('exportBtn').addEventListener('click', () => {
-      const d = new Date();
-      const stamp = d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
-      const payload = { app:'camping-map', exported:d.toISOString(), spots, trips };
-      const blob = new Blob([JSON.stringify(payload, null, 2)], { type:'application/json' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = 'camping-spots-'+stamp+'.json';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-      try{ localStorage.setItem('cm.lastExport', String(Date.now())); }catch(err){}
-      $('nudge').classList.add('hidden');
-      toast('Backup saved ('+spots.length+' spots)');
-    });
-
-    let pendingImport = null;
-    $('importBtn').addEventListener('click', () => $('importFile').click());
-    $('importFile').addEventListener('change', e => {
-      const file = e.target.files[0];
-      e.target.value = ''; // so picking the same file again still fires 'change'
-      if(!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        let parsed;
-        try{ parsed = JSON.parse(reader.result); }catch(err){ toast('That file is not a valid backup.'); return; }
-        // old backups were a bare array; new ones are { spots, trips }
-        const rawSpots = Array.isArray(parsed) ? parsed
-          : (parsed && Array.isArray(parsed.spots)) ? parsed.spots : null;
-        const rawTrips = (!Array.isArray(parsed) && parsed && Array.isArray(parsed.trips)) ? parsed.trips : null;
-        if(!rawSpots){ toast('That file is not a valid backup.'); return; }
-        // keep only entries that look like real spots, and fill in safe defaults
-        const clean = rawSpots
-          .filter(s => s && typeof s.name==='string' && s.name.trim() && isFinite(+s.lat) && isFinite(+s.lng))
-          .map(s => {
-            const o = {
-              id: (typeof s.id==='string' && s.id) ? s.id : uid(),
-              name: s.name.trim(),
-              status: s.status==='Been there' ? 'Been there' : 'Want to go',
-              dogs:    ['yes','no','unsure'].indexOf(s.dogs)    >= 0 ? s.dogs    : 'unsure',
-              toilets: ['yes','no','unsure'].indexOf(s.toilets) >= 0 ? s.toilets : 'unsure',
-              fourwd:  ['yes','no','unsure'].indexOf(s.fourwd)  >= 0 ? s.fourwd  : 'unsure',
-              cost:    ['free','paid','unsure'].indexOf(s.cost) >= 0 ? s.cost    : 'unsure',
-              link: typeof s.link==='string' ? normLink(s.link) : '',
-              rating: Math.min(5, Math.max(0, parseInt(s.rating,10)||0)),
-              drive: Math.max(0, Math.round(+s.drive)||0),
-              lat:+s.lat, lng:+s.lng,
-              notes: typeof s.notes==='string' ? s.notes : ''
-            };
-            // carry the cached road figures through, so we don't refetch them all
-            if(isFinite(+s.roadMin) && isFinite(+s.roadKm)){
-              o.roadMin = +s.roadMin; o.roadKm = +s.roadKm;
-              o.roadLat = +s.roadLat; o.roadLng = +s.roadLng;
-            }
-            if(s.driveManual === true) o.driveManual = true;
-            return o;
-          });
-        migrateSplit(clean);
-        if(!clean.length){ toast('No camping spots found in that file.'); return; }
-        const cleanTrips = rawTrips ? rawTrips
-          .filter(t => t && typeof t.spotId==='string' && /^\d{4}-\d{2}-\d{2}$/.test(t.start||'') && /^\d{4}-\d{2}-\d{2}$/.test(t.end||''))
-          .map(t => ({
-            id: (typeof t.id==='string' && t.id) ? t.id : uid(),
-            spotId: t.spotId, start: t.start, end: t.end,
-            notes: typeof t.notes==='string' ? t.notes : ''
-          })) : null;
-        pendingImport = { spots: clean, trips: cleanTrips };
-        $('impSummary').textContent = 'The file has '+clean.length+' spots'+
-          (cleanTrips ? ' and '+cleanTrips.length+' trips' : '')+'; you currently have '+spots.length+' spots. '+
-          'Merge keeps yours and adds/updates from the file. Replace throws yours away first. '+
-          'Either way a snapshot of right now is kept, just in case.';
-        $('importOverlay').classList.remove('hidden');
-      };
-      reader.onerror = () => toast('Could not read that file.');
-      reader.readAsText(file);
-    });
-
-    // merge: match by id first, then by name — the file's version wins
-    function mergeImport(cleanSpots, cleanTrips){
-      const idMap = {}, nameMap = {};
-      spots.forEach(s => { idMap[s.id] = s; nameMap[s.name.trim().toLowerCase()] = s; });
-      let added = 0, updated = 0;
-      const idSwap = {};   // file id → our id, for spots matched by name (each device seeds its own ids)
-      cleanSpots.forEach(n => {
-        const ex = idMap[n.id] || nameMap[n.name.trim().toLowerCase()];
-        if(ex){ if(n.id !== ex.id) idSwap[n.id] = ex.id; n.id = ex.id; spots[spots.indexOf(ex)] = n; updated++; }
-        else{ spots.push(n); added++; }
-      });
-      if(cleanTrips){
-        const tMap = {}; trips.forEach(t => tMap[t.id] = t);
-        cleanTrips.forEach(nt => {
-          if(idSwap[nt.spotId]) nt.spotId = idSwap[nt.spotId];   // keep the trip pointing at the merged spot
-          const ex = tMap[nt.id];
-          if(ex){ trips[trips.indexOf(ex)] = nt; } else { trips.push(nt); }
-        });
-      }
-      return { added, updated };
-    }
-    function finishImport(msg){
-      applyInfo(spots);
-      save(); saveTrips();
-      renderMarkers(); renderTrips();
-      $('importOverlay').classList.add('hidden');
-      pendingImport = null;
-      toast(msg);
-      refreshRoadData();
-    }
-    $('impMerge').addEventListener('click', () => {
-      if(!pendingImport) return;
-      takeSnapshot('before import');
-      const r = mergeImport(pendingImport.spots, pendingImport.trips);
-      finishImport('Merged — '+r.added+' added, '+r.updated+' updated');
-    });
-    $('impReplace').addEventListener('click', () => {
-      if(!pendingImport) return;
-      takeSnapshot('before import');
-      spots = pendingImport.spots;
-      if(pendingImport.trips) trips = pendingImport.trips;
-      finishImport('Imported '+spots.length+' spots');
-    });
-    $('impCancel').addEventListener('click', () => { pendingImport = null; $('importOverlay').classList.add('hidden'); });
-    $('importOverlay').addEventListener('click', e => {
-      if(e.target === $('importOverlay')){ pendingImport = null; $('importOverlay').classList.add('hidden'); }
-    });
-
-    /* ---------- toast ---------- */
-    let toastT;
-    function toast(msg){
-      const t = $('toast'); t.textContent = msg;
-      t.classList.remove('has-undo'); t.classList.add('show');
-      clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2200);
-    }
-    // toast with an Undo button — stays up longer so there's time to tap it
-    function toastUndo(msg){
-      const t = $('toast');
-      t.innerHTML = esc(msg) + '<button class="undo-btn">Undo</button>';
-      t.querySelector('.undo-btn').addEventListener('click', undoDelete);
-      t.classList.add('show','has-undo');
-      clearTimeout(toastT);
-      toastT = setTimeout(() => { t.classList.remove('show','has-undo'); undoData = null; }, 6000);
-    }
-
-    /* =======================================================================
-       ROAD FIGURES FOR EVERY SPOT — one batched request to the free OSRM
-       demo server covers each spot that's new or has moved; results are
-       cached on the spot itself, so this almost never has to run again.
-       ======================================================================= */
-    function needsRoad(s){ return s.roadLat !== s.lat || s.roadLng !== s.lng; }
-    let roadBusy = false;
-    function refreshRoadData(){
-      if(roadBusy || navigator.onLine === false) return;
-      const need = spots.filter(needsRoad);
-      if(!need.length) return;
-      roadBusy = true;
-      // demo server allows ~100 locations per request — chunk well under that
-      const chunks = [];
-      for(let i = 0; i < need.length; i += 80) chunks.push(need.slice(i, i+80));
-      Promise.all(chunks.map(chunk => {
-        const coords = [[HOME.lng,HOME.lat]].concat(chunk.map(s => [s.lng, s.lat]))
-          .map(p => p[0].toFixed(5)+','+p[1].toFixed(5)).join(';');
-        return fetch(OSRM+'/table/v1/driving/'+coords+'?sources=0&annotations=duration,distance')
-          .then(r => { if(!r.ok) throw new Error('osrm '+r.status); return r.json(); })
-          .then(j => {
-            if(j.code !== 'Ok' || !j.durations) throw new Error('osrm bad');
-            chunk.forEach((s, idx) => {
-              s.roadLat = s.lat; s.roadLng = s.lng;   // mark as done, even if unroutable
-              const dur = j.durations[0][idx+1];
-              const dist = j.distances ? j.distances[0][idx+1] : null;
-              if(dur != null && dur > 0) s.roadMin = Math.max(1, Math.round(dur/60)); else delete s.roadMin;
-              if(dist != null && dist > 0) s.roadKm = Math.round(dist/100)/10; else delete s.roadKm;
-            });
-          });
-      })).then(() => {
-        save();
-        renderMarkers();
-        if(ringsLayer) setRings(true);          // rings are calibrated from road data
-      }).catch(() => {})                        // offline / rate-limited — try again next open
-        .finally(() => { roadBusy = false; });
-    }
-
-    /* =======================================================================
-       DRIVE-TIME RINGS — rough 1/2/3-hour bands around home. The radius is
-       calibrated from the spots' own road times (median straight-line km per
-       driving minute), so the bands reflect how the roads really run.
-       ======================================================================= */
-    let ringsLayer = null;
-    function kmPerMin(){
-      const samples = spots
-        .filter(s => isFinite(s.roadMin) && s.roadMin >= 30)
-        .map(s => distOf(s) / s.roadMin)
-        .sort((a,b) => a-b);
-      if(!samples.length) return 0.9;                    // sensible guess until routed
-      return samples[Math.floor(samples.length/2)];      // median
-    }
-    function buildRings(){
-      const layer = L.layerGroup();
-      const rate = kmPerMin();
-      [[180,'3 hr'],[120,'2 hr'],[60,'1 hr']].forEach(pair => {
-        const rKm = rate * pair[0];
-        L.circle([HOME.lat, HOME.lng], {
-          radius: rKm*1000, color:'#2e7d32', weight:1.5, dashArray:'6 6',
-          fillColor:'#2e7d32', fillOpacity:.05, interactive:false
-        }).addTo(layer);
-        L.marker([HOME.lat + rKm/110.574, HOME.lng], {   // ~km per degree of latitude
-          icon: L.divIcon({ className:'ring-label', html:'<span>~'+pair[1]+' drive</span>', iconSize:[74,20], iconAnchor:[37,10] }),
-          interactive:false
-        }).addTo(layer);
-      });
-      return layer;
-    }
-    function setRings(on){
-      $('ringsBtn').classList.toggle('on', on);
-      if(ringsLayer){ map.removeLayer(ringsLayer); ringsLayer = null; }
-      if(on) ringsLayer = buildRings().addTo(map);
-      try{ localStorage.setItem('cm.rings', on ? '1' : '0'); }catch(e){}
-    }
-    $('ringsBtn').addEventListener('click', () => setRings(!$('ringsBtn').classList.contains('on')));
-
-    /* =======================================================================
-       TRIPS — plan a trip to a spot, watch the countdown, keep the history.
-       ======================================================================= */
-    let editingTripId = null;
-    const tripWxCache = {};    // per-spot forecast cache (one session)
-
-    function openTripForm(trip){
-      editingTripId = trip ? trip.id : null;
-      $('tripTitle').textContent = trip ? 'Edit trip' : 'Plan a trip';
-      $('tDelete').classList.toggle('hidden', !trip);
-      const sorted = spots.slice().sort((a,b) => a.name.localeCompare(b.name));
-      const sel = trip ? trip.spotId : '';
-      $('tSpot').innerHTML = (trip ? '' : '<option value="" disabled selected>Pick a spot…</option>') +
-        sorted.map(s => '<option value="'+s.id+'"'+(s.id===sel?' selected':'')+'>'+esc(s.name)+'</option>').join('');
-      $('tStart').value = trip ? trip.start : isoToday();
-      $('tEnd').value = trip ? trip.end : '';
-      $('tNotes').value = trip ? (trip.notes||'') : '';
-      $('tripOverlay').classList.remove('hidden');
-    }
-    function closeTripForm(){ $('tripOverlay').classList.add('hidden'); editingTripId = null; }
-
-    $('tripAddBtn').addEventListener('click', () => {
-      if(!spots.length){ toast('Add a camping spot first.'); return; }
-      openTripForm(null);
-    });
-    $('tCancel').addEventListener('click', closeTripForm);
-    $('tripOverlay').addEventListener('click', e => { if(e.target === $('tripOverlay')) closeTripForm(); });
-
-    $('tSave').addEventListener('click', () => {
-      const spotId = $('tSpot').value, start = $('tStart').value;
-      let end = $('tEnd').value;
-      if(!spotId || !byId(spotId)){ toast('Pick a spot for the trip.'); return; }
-      if(!start){ toast('Pick an arrival date.'); return; }
-      if(!end || end < start) end = start;
-      const t = { id: editingTripId || uid(), spotId, start, end, notes: $('tNotes').value.trim() };
-      const i = trips.findIndex(x => x.id === t.id);
-      if(i >= 0) trips[i] = t; else trips.push(t);
-      saveTrips(); closeTripForm(); renderTrips();
-      renderMarkers();               // 'last trip' labels may have changed
-      toast('Trip saved');
-    });
-    $('tDelete').addEventListener('click', () => {
-      if(!editingTripId) return;
-      trips = trips.filter(t => t.id !== editingTripId);
-      saveTrips(); closeTripForm(); renderTrips(); renderMarkers();
-      toast('Trip deleted');
-    });
-
-    function tripCountdown(t, today){
-      if(t.start <= today && t.end >= today) return { label:'⛺ Away now!', now:true };
-      const days = Math.round((new Date(t.start+'T12:00') - new Date(today+'T12:00')) / 86400000);
-      if(days === 0) return { label:'Leaving today!', now:true };
-      if(days === 1) return { label:'Tomorrow!', now:true };
-      return { label:'In '+days+' days', now:false };
-    }
-    function nightsLabel(t){
-      const n = Math.round((new Date(t.end+'T12:00') - new Date(t.start+'T12:00')) / 86400000);
-      return n <= 0 ? 'day trip' : n + (n === 1 ? ' night' : ' nights');
-    }
-
-    function renderTrips(){
-      const body = $('tripsBody');
-      const today = isoToday();
-      const upcoming = trips.filter(t => t.end >= today).sort((a,b) => a.start < b.start ? -1 : 1);
-      const past = trips.filter(t => t.end < today).sort((a,b) => a.start > b.start ? -1 : 1);
-      if(!trips.length){
-        body.innerHTML = '<div class="empty">No trips yet.<br>Tap <b>＋ Plan a trip</b> to put the next one on a countdown — finished trips build up a history here.</div>';
-        return;
-      }
-      let h = '';
-      if(upcoming.length){
-        h += '<div class="trip-sec">Coming up</div><div class="trips-list">';
-        h += upcoming.map(t => {
-          const s = byId(t.spotId);
-          const cd = tripCountdown(t, today);
-          const daysAway = Math.round((new Date(t.start+'T12:00') - new Date(today+'T12:00')) / 86400000);
-          const showWx = s && daysAway <= 7;   // forecast only reaches ~a week out
-          return '<div class="tcard" data-id="'+t.id+'">'+
-            '<div class="tname">'+esc(s ? s.name : '(deleted spot)')+'</div>'+
-            '<div class="twhen">'+fmtDateRange(t.start, t.end)+' · '+nightsLabel(t)+'</div>'+
-            (t.notes ? '<div class="tnotes">'+esc(t.notes)+'</div>' : '')+
-            '<span class="tcount'+(cd.now ? ' now' : '')+'">'+cd.label+'</span>'+
-            (showWx ? '<div class="twx" id="twx-'+t.id+'"></div>' : '')+
-          '</div>';
-        }).join('');
-        h += '</div>';
-      }
-      if(past.length){
-        h += '<div class="trip-sec">Past trips</div><div class="trips-list">';
-        h += past.map(t => {
-          const s = byId(t.spotId);
-          return '<div class="tcard past" data-id="'+t.id+'">'+
-            '<div class="tname">'+esc(s ? s.name : '(deleted spot)')+'</div>'+
-            '<div class="twhen">'+fmtDateRange(t.start, t.end)+' · '+nightsLabel(t)+'</div>'+
-            (t.notes ? '<div class="tnotes">'+esc(t.notes)+'</div>' : '')+
-          '</div>';
-        }).join('');
-        h += '</div>';
-      }
-      h += '<div style="height:24px"></div>';
-      body.innerHTML = h;
-      upcoming.forEach(t => {
-        const el = document.getElementById('twx-'+t.id);
-        const s = byId(t.spotId);
-        if(el && s) fillTripWeather(el, t, s);
-      });
-    }
-
-    // small per-day weather strip on a trip card (only for the trip's own days)
-    function fillTripWeather(el, t, s){
-      const key = s.lat.toFixed(3)+','+s.lng.toFixed(3);
-      const done = d => {
-        if(!d) return;
-        const days = d.time.map((day,i) => ({day, i})).filter(x => x.day >= t.start && x.day <= t.end);
-        if(!days.length) return;
-        el.innerHTML = days.map(x => {
-          const dt = new Date(x.day+'T12:00');
-          const rain = d.precipitation_probability_max[x.i];
-          return '<span class="twx-day"><span class="e">'+wmoEmoji(d.weather_code[x.i])+'</span>'+
-            dt.toLocaleDateString('en-AU',{weekday:'short'})+' '+Math.round(d.temperature_2m_max[x.i])+'°'+
-            (rain >= 40 ? '<br>💧'+rain+'%' : '')+'</span>';
-        }).join('');
-      };
-      if(tripWxCache[key]){ done(tripWxCache[key]); return; }
-      fetch(wxUrl(s)).then(r => r.json()).then(j => { tripWxCache[key] = j.daily; done(j.daily); }).catch(() => {});
-    }
-
-    // tap a trip card → edit it
-    $('tripsBody').addEventListener('click', e => {
-      const card = e.target.closest('.tcard'); if(!card) return;
-      const t = trips.find(x => x.id === card.dataset.id);
-      if(t) openTripForm(t);
-    });
-
-    /* =======================================================================
-       AUTO-SNAPSHOTS — a quiet daily copy of everything, kept on this device
-       (max 8), so a bad import or accidental delete is never fatal.
-       ======================================================================= */
-    const SNAP_KEY = 'campingMap.snap.v1';
-    function loadSnaps(){
-      try{ const a = JSON.parse(localStorage.getItem(SNAP_KEY)||'[]'); return Array.isArray(a) ? a : []; }
-      catch(e){ return []; }
-    }
-    function takeSnapshot(reason){
-      let snaps = loadSnaps();
-      const today = isoToday();
-      if(reason === 'daily' && snaps[0] && snaps[0].date === today) return;   // one a day is plenty
-      snaps.unshift({ date: today, reason, spots: JSON.parse(JSON.stringify(spots)), trips: JSON.parse(JSON.stringify(trips)) });
-      snaps = snaps.slice(0, 8);
-      try{ localStorage.setItem(SNAP_KEY, JSON.stringify(snaps)); }
-      catch(e){ // storage squeeze — keep fewer and try once more
-        try{ localStorage.setItem(SNAP_KEY, JSON.stringify(snaps.slice(0, 3))); }catch(e2){}
-      }
-    }
-    function openSnapPicker(){
-      const snaps = loadSnaps();
-      const list = $('snapList');
-      list.innerHTML = snaps.length
-        ? snaps.map((sn, i) =>
-            '<button type="button" data-i="'+i+'"><span>'+
-            new Date(sn.date+'T12:00').toLocaleDateString('en-AU',{weekday:'short', day:'numeric', month:'short'})+
-            (sn.reason !== 'daily' ? ' · '+sn.reason : '')+
-            '</span><b>'+sn.spots.length+' spots'+(sn.trips && sn.trips.length ? ' · '+sn.trips.length+' trips' : '')+'</b></button>'
-          ).join('')
-        : '<div class="empty">No snapshots yet — one is saved automatically each day you open the app.</div>';
-      list.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
-        const sn = loadSnaps()[+b.dataset.i]; if(!sn) return;
-        if(!confirm('Go back to the snapshot from '+new Date(sn.date+'T12:00').toLocaleDateString('en-AU',{day:'numeric',month:'short'})+' ('+sn.spots.length+' spots)? Your current data is snapshotted first, so you can change your mind.')) return;
-        takeSnapshot('before restore');
-        spots = sn.spots; trips = sn.trips || [];
-        applyInfo(spots);
-        save(); saveTrips();
-        renderMarkers(); renderTrips();
-        $('snapOverlay').classList.add('hidden');
-        toast('Snapshot restored ('+spots.length+' spots)');
-      }));
-      $('snapOverlay').classList.remove('hidden');
-    }
-    $('restoreBtn').addEventListener('click', openSnapPicker);
-    $('snapClose').addEventListener('click', () => $('snapOverlay').classList.add('hidden'));
-    $('snapOverlay').addEventListener('click', e => { if(e.target === $('snapOverlay')) $('snapOverlay').classList.add('hidden'); });
-
-    /* Gentle 'export a backup' reminder every ~4 weeks */
-    (function(){
-      const now = Date.now(), FOUR_WEEKS = 28*24*60*60*1000;
-      let first = +localStorage.getItem('cm.firstRun') || 0;
-      if(!first){ first = now; try{ localStorage.setItem('cm.firstRun', String(now)); }catch(e){} }
-      const lastExport = +localStorage.getItem('cm.lastExport') || first;
-      const snooze = +localStorage.getItem('cm.nudgeSnooze') || 0;
-      if(now - lastExport > FOUR_WEEKS && now - snooze > FOUR_WEEKS){
-        $('nudge').classList.remove('hidden');
-      }
-      $('nudgeGo').addEventListener('click', () => $('exportBtn').click());
-      $('nudgeX').addEventListener('click', () => {
-        try{ localStorage.setItem('cm.nudgeSnooze', String(Date.now())); }catch(e){}
-        $('nudge').classList.add('hidden');
-      });
-    })();
-
-    /* =======================================================================
-       PWA: web app manifest + icons + (best-effort) service worker.
-       Everything is generated in-page so the whole app stays in ONE file.
-       ======================================================================= */
-    function buildIcons(){
-      const icons = []; let apple = '';
-      [192,512].forEach(sz => {
-        const c = document.createElement('canvas'); c.width = c.height = sz;
-        const x = c.getContext('2d'); const u = sz/24;
-        x.fillStyle = '#2e7d32'; x.fillRect(0,0,sz,sz);
-        x.fillStyle = '#ffffff';
-        x.beginPath();
-        x.moveTo(12*u,5*u); x.lineTo(21*u,19*u); x.lineTo(3*u,19*u); x.closePath();   // tent
-        x.moveTo(12*u,11*u); x.lineTo(15*u,19*u); x.lineTo(9*u,19*u); x.closePath();  // doorway hole
-        x.fill('evenodd');
-        const url = c.toDataURL('image/png');
-        icons.push({ src:url, sizes:sz+'x'+sz, type:'image/png', purpose:'any maskable' });
-        if(sz===192) apple = url;
-      });
-      return { icons, apple };
-    }
-
-    try{
-      const { icons, apple } = buildIcons();
-      const base = location.href.split('#')[0].split('?')[0];
-      const dir = base.substring(0, base.lastIndexOf('/')+1);
-      const manifest = {
-        name:'Camping Map', short_name:'Camping Map',
-        description:'Track camping spots on a map.',
-        start_url:base, scope:dir, display:'standalone',
-        background_color:'#eef2ee', theme_color:'#2e7d32', icons
-      };
-      const murl = URL.createObjectURL(new Blob([JSON.stringify(manifest)], {type:'application/manifest+json'}));
-      const ml = document.createElement('link'); ml.rel='manifest'; ml.href=murl; document.head.appendChild(ml);
-      const al = document.createElement('link'); al.rel='apple-touch-icon'; al.href=apple; document.head.appendChild(al);
-    }catch(e){}
-
-    /* Service worker — real offline support, lives in sw.js next to this file.
-       (Blob-URL registration is rejected by browsers, which is why the old
-       inline version never actually registered.) Only works over http(s);
-       opening index.html straight from disk skips it harmlessly. */
-    if('serviceWorker' in navigator && /^https?:$/.test(location.protocol)){
-      try{ navigator.serviceWorker.register('sw.js').catch(() => {}); }catch(e){}
-    }
-
-    /* Install hint (only on touch devices, not when already installed) */
-    (function(){
-      const installed = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone;
-      const dismissed = localStorage.getItem('cm.hint') === '1';
-      if(!canHover && !installed && !dismissed){
-        const h = $('installHint'); h.classList.add('show');
-        $('hintClose').addEventListener('click', () => { h.classList.remove('show'); localStorage.setItem('cm.hint','1'); });
-      }
-    })();
-
-    /* =======================================================================
-       GO
-       ======================================================================= */
-    renderMarkers();
-    applyFilters();
-    renderTrips();
-    takeSnapshot('daily');           // quiet safety copy, max one per day
-    refreshRoadData();               // fill in road km + drive times if needed
-    if(localStorage.getItem('cm.rings') === '1') setRings(true);
-    setTimeout(() => map.invalidateSize(), 200);
-  })();
-  </script>
+          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" crossorigin=""></script>
+  <script src="data.js?v=5"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>

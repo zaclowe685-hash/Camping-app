@@ -1,20 +1,21 @@
-# Handoff — camping map — 12 Aug 2026 (evening)
+# Handoff — camping map — 30 Oct 2026
 
-**Where things stand:** The ENTIRE greenlit improvement list from the checkup is now built (items 1–18 incl. the Trips tab and the OSRM road-distance rework). Waiting on Zac's testing.
-**Just done (all UNCOMMITTED, tested by Zac: no):**
-- Road km + drive time via OSRM everywhere (one batched /table call, cached per spot as roadKm/roadMin; straight-line only as labelled fallback; form auto-fills drive boxes from the route, hand-typed times win via driveManual flag)
-- Add form: Location moved to top, Nominatim place search (AU), "My location" button, paste "lat, lng" into latitude box auto-splits, long-press map opens the form pre-pinned
-- Search tab: Free/Paid chips; drive filters now exclude spots with no known drive time
-- Trips tab (3rd tab): trip = spot + arrive/leave + notes; countdown chips, per-day weather strip once ≤7 days out, past-trip history, "Last trip" labels on cards + popups
-- Share button in popups (navigator.share, clipboard fallback)
-- Marker clustering (leaflet.markercluster, theme-styled green bubbles)
-- Drive-time rings toggle (⏱️ FAB) — 1/2/3 hr bands calibrated from the spots' own road data
-- Auto daily snapshots (max 8) + Restore picker in Backup; snapshot before import/restore; ~4-weekly export-nudge banner
-- Import now offers Merge or Replace (sheet, not confirm()); export/backup format now {app, spots, trips} (old bare-array imports still work)
-- Weather sheet: wind column + "best day" highlight
-- Fraser/Bribie combined pin split into K'gari + Bribie Island (seed + saved-data migration + import migration)
-- sw.js cache bumped to v4 with markercluster assets
-**Next up:** Zac tests at localhost:5200 → fixes → then commit (his OK) → deploy is a `git push` (live GitHub Pages site dad uses — check diff first, never push without Zac's OK).
+**Where things stand:** v5 is built and tested (headless Chrome, phone + Mac, light + dark, v4→v5 upgrade with Dad-style data, offline). Committed locally. Goes live on Dad's phone with a `git push` (GitHub Pages, repo `Camping-app`, must stay PUBLIC) — only with Zac's OK.
+
+**Files**
+- `index.html` — screens and buttons only
+- `style.css` — the whole look; colours are tokens on `:root`, night mode swaps them (`prefers-color-scheme: dark`)
+- `data.js` — HOME, the 76 built-in spots, cost + booking links, `LINK_FIXES` (dead link → new), packing-list defaults
+- `app.js` — all logic, one IIFE
+- `sw.js` — offline helper: app files network-first, map library + tiles cache-first (browsed tiles capped ~1500), saved offline areas in `cm-saved-v1` (never trimmed), weather/routes/search never cached
+
+**Cache-busting:** files load as `style.css?v=5` etc. Bump `?v=` in index.html AND the PRECACHE list in sw.js, plus the `CORE` cache name, on every deploy.
+
+**Saved data (never rename):** spots `campingMap.spots.v3`, trips `campingMap.trips.v1` (trips may carry `pack: [{t,d}]`), snapshots `campingMap.snap.v1`, offline areas `cm.offline`, map style `cm.style`.
+
+**v5 added:** slide-up spot card (side panel on Mac), new pins + two-colour bubbles, Streets/Topo/Satellite, night mode, new weather screen (temp bars, sunrise/sunset, moon), "Where's good this weekend?", fold-away filters + non-matching pins hidden, Trips countdown card + timeline, packing lists, add-to-calendar, Away-now banner, save-map-offline, share-sheet backups, safer imports, 3 dead links fixed.
+
+**Outside services (all keyless):** OSRM (road times), Nominatim (place search), Open-Meteo (weather), OSM / OpenTopoMap / Esri tiles, unpkg (Leaflet). All answered on 30 Oct 2026.
+
 **Start it:** `python3 ~/scripts/serve-nocache.py ~/camping-map 5200` → localhost:5200
-**Files that matter:** index.html (~1900 lines now), sw.js
-**Watch out:** localStorage key still `campingMap.spots.v3` — all new fields (roadKm/roadMin/roadLat/roadLng/driveManual) are optional. Trips live in `campingMap.trips.v1`, snapshots in `campingMap.snap.v1`. OSRM demo server + Nominatim are keyless free services — if they're ever down the app falls back to straight-line/labels gracefully.
+**Check which version a phone has:** bottom of the Search tab says "Camping Map v5".
